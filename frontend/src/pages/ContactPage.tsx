@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Modal } from "../components/Modal";
 import { LabeledTextarea } from "../components/DevicePicker";
 import { SendRequestDialog } from "../components/SendRequestDialog";
@@ -10,7 +10,8 @@ import { SendRequestDialog } from "../components/SendRequestDialog";
 //
 // Product pages still link here with ?item= (and &intent=pickup). Those
 // open the window straight away with the message written, since the reason
-// for coming is already known.
+// for coming is already known — and closing it goes back to that listing
+// rather than leaving the visitor on a Contact page they never asked for.
 
 const MESSAGE_LIMIT = 480;
 
@@ -30,6 +31,13 @@ export function ContactPage() {
   const [requesting, setRequesting] = useState(false);
   const [message, setMessage] = useState(() => prefill(item, intent));
 
+  const navigate = useNavigate();
+  const location = useLocation();
+  // "default" is the key of the first page of a visit, so there's nothing
+  // of ours to go back to (a shared or bookmarked link) — just close then.
+  const cameFromListing = !!item && location.key !== "default";
+  const close = () => (cameFromListing ? navigate(-1) : setOpen(false));
+
   return (
     <div className="pb-24">
       <section className="mx-auto max-w-3xl px-4 pt-16 text-center">
@@ -47,7 +55,7 @@ export function ContactPage() {
         </button>
       </section>
 
-      <Modal open={open} onClose={() => setOpen(false)} label="Contact us">
+      <Modal open={open} onClose={close} label="Contact us">
         <div className="px-6 pt-12 pb-8 sm:px-10">
           <h2 className="text-center text-2xl font-semibold text-ink sm:text-3xl">
             Send us a message
@@ -83,9 +91,9 @@ export function ContactPage() {
         onClose={() => setRequesting(false)}
         onSent={() => {
           setRequesting(false);
-          setOpen(false);
           // Sent — a second message starts blank.
           setMessage("");
+          close();
         }}
       />
     </div>
