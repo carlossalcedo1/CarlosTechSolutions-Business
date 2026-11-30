@@ -29,4 +29,4 @@ export const EBAY_PROFILE_URL = "https://www.ebay.com/usr/jcsal1963";
 // The actual PromptWorks site, on its own subdomain. Also used by /promptworks
 // (see pages/PromptworksPage.tsx) — a bare link handed out without the
 // subdomain still lands somewhere real instead of a 404.
-export const PROMPTWORKS_URL = "https://promptworks.carlostechsolutions.com";
+export const PROMPTWORKS_URL = "https://promptworks.nexfixtech.com";
