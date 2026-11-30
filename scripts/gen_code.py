@@ -64,7 +64,7 @@ def site_url() -> str:
     for line in ENV_FILE.read_text().splitlines() if ENV_FILE.exists() else []:
         if line.startswith("SITE_URL=") and line.split("=", 1)[1].strip():
             return line.split("=", 1)[1].strip().rstrip("/")
-    return "https://shop.carlostechsolutions.com"
+    return "https://nexfixtech.com"
 
 
 def run_codes_cli(args: list[str], stdin: str | None = None) -> dict | list:

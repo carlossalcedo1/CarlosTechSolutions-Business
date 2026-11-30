@@ -7,7 +7,7 @@
 # Set CTSB_DOMAIN in your environment (or edit the default below) so the
 # public check knows what to hit.
 
-DOMAIN="${CTSB_DOMAIN:-shop.carlostechsolutions.com}"
+DOMAIN="${CTSB_DOMAIN:-nexfixtech.com}"
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 G='\033[0;32m'; R='\033[0;31m'; D='\033[0;90m'; N='\033[0m'
