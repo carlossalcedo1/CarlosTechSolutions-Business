@@ -313,9 +313,8 @@ def order_shipped(
     """
     subject = "Your order has shipped"
     name = escape(item_name)
-    # Grouped in fours, the way the label prints it, so the buyer can match
-    # it to the box. The link uses the number unbroken.
-    grouped = " ".join(tracking_number[i : i + 4] for i in range(0, len(tracking_number), 4))
+    # Shown unbroken, the same as the link uses it, so a buyer who copies it
+    # into a carrier's site pastes a number that works as-is.
     sms = "sms:+1" + "".join(ch for ch in CONTACT_PHONE if ch.isdigit())
 
     html = f"""<!doctype html>
@@ -333,7 +332,7 @@ def order_shipped(
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e7e5e0;border-radius:12px;">
         <tr><td style="padding:20px;">
           <p style="margin:0;font-size:14px;color:#666666;">USPS tracking number</p>
-          <p style="margin:4px 0 16px;font-size:17px;font-weight:600;font-family:Menlo,Consolas,monospace;letter-spacing:0.5px;">{escape(grouped)}</p>
+          <p style="margin:4px 0 16px;font-size:17px;font-weight:600;font-family:Menlo,Consolas,monospace;letter-spacing:0.5px;">{escape(tracking_number)}</p>
           <a href="{escape(tracking_url)}" style="display:inline-block;background:#c2410c;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 22px;border-radius:999px;">View tracking</a>
         </td></tr>
       </table>
@@ -354,7 +353,7 @@ def order_shipped(
             "",
             f"Your {item_name} is on its way.",
             "",
-            f"USPS tracking number: {grouped}",
+            f"USPS tracking number: {tracking_number}",
             f"View tracking: {tracking_url}",
             "",
             f"For more information, text us at {CONTACT_PHONE}.",

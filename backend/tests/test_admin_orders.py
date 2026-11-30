@@ -270,10 +270,10 @@ def test_adding_tracking_emails_the_buyer(admin, order_store, sent, can_email):
     assert email["to"] == "b0@example.com"
     assert email["subject"] == "Your order has shipped"
     assert "Your Item 0 is on its way." in email["text"]
-    # The working link has the number unbroken; the printed one is grouped
-    # in fours to match the label.
+    # Unbroken in both the link and the printed number, however it was typed.
     assert "tLabels=9400111899223397846321" in email["html"]
-    assert "9400 1118 9922 3397 8463 21" in email["text"]
+    assert "USPS tracking number: 9400111899223397846321" in email["text"]
+    assert "9400 1118" not in email["html"]
 
 
 def test_the_email_points_to_text_not_reply(admin, order_store, sent, can_email):
