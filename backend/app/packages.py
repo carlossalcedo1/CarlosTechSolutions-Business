@@ -70,6 +70,13 @@ class PackageStore:
         with self._lock:
             return self._read()["registrations"].get(month_key(now), 0)
 
+    def registrations_by_month(self) -> list[dict]:
+        """Every month with a registration, newest first — the Packages
+        tab's history under this month's counter."""
+        with self._lock:
+            counts = dict(self._read()["registrations"])
+        return [{"month": m, "used": counts[m]} for m in sorted(counts, reverse=True)]
+
     # --- writing ---------------------------------------------------------------
 
     def add(

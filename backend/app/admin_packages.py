@@ -90,6 +90,7 @@ def list_packages(request: Request, settings: Settings = Depends(get_settings)):
     return {
         "packages": store.all_newest_first(),
         "usedThisMonth": store.registrations_this_month(),
+        "usedByMonth": store.registrations_by_month(),
         "monthlyLimit": settings.shippo_monthly_limit,
         "configured": bool(settings.shippo_api_token and settings.shippo_webhook_token),
     }

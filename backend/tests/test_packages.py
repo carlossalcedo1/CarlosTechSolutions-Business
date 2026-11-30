@@ -4,6 +4,8 @@ with a fake that records what it was asked and answers like Shippo would."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from backend.app import admin_packages
@@ -70,6 +72,7 @@ def test_adding_registers_with_shippo(admin, shippo):
     assert body["location"] == "Gainesville, FL"
     listing = admin.get("/api/admin/packages").json()
     assert listing["usedThisMonth"] == 1
+    assert listing["usedByMonth"] == [{"month": time.strftime("%Y-%m", time.gmtime()), "used": 1}]
     assert listing["monthlyLimit"] == 30
     assert listing["configured"] is True
 

@@ -257,12 +257,7 @@ export function AdminPackagesPage() {
         </PillButton>
       </form>
 
-      {data && (
-        <p className={`mt-3 text-xs ${full ? "font-medium text-red-700" : "text-muted"}`}>
-          {data.usedThisMonth} of {data.monthlyLimit} free tracking registrations used this month
-          {full && " — new packages won't be tracked until next month"}.
-        </p>
-      )}
+      {data && <UsageCounter data={data} full={full} />}
 
       <div className="mt-4">
         <ErrorNote error={error} />
@@ -287,6 +282,68 @@ export function AdminPackagesPage() {
             }
           />
         </div>
+      )}
+    </div>
+  );
+}
+
+// "2026-11" -> "November 2026". Parsed by hand at noon UTC so no timezone
+// can push the 1st back into the previous month.
+function monthName(key: string): string {
+  const [year, month] = key.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, 1, 12)).toLocaleDateString(undefined, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+// This month's Shippo registrations against the free allowance, then the
+// months before it. Counts registrations, not packages: a deleted package
+// still used its registration, and one Shippo refused never used one.
+function UsageCounter({ data, full }: { data: PackagesResponse; full: boolean }) {
+  const { usedThisMonth: used, monthlyLimit: limit } = data;
+  const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 100;
+  // Months are UTC on the server (packages.month_key), so match that here.
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const earlier = (data.usedByMonth ?? []).filter((m) => m.month !== thisMonth);
+
+  return (
+    <div className="mt-4 rounded-2xl border border-hairline p-5">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="text-sm font-medium">Packages tracked this month</p>
+        <p className={`text-2xl font-semibold tabular-nums ${full ? "text-red-700" : ""}`}>
+          {used}
+          <span className="text-base font-normal text-muted"> / {limit}</span>
+        </p>
+      </div>
+      <div
+        className="mt-3 h-2 overflow-hidden rounded-full bg-black/5"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={limit}
+        aria-valuenow={used}
+        aria-label="Free tracking registrations used this month"
+      >
+        <div
+          className={`h-full rounded-full ${full ? "bg-red-600" : "bg-brand"}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <p className={`mt-2 text-xs ${full ? "font-medium text-red-700" : "text-muted"}`}>
+        {full
+          ? "Free allowance used up — new packages won't be tracked until next month."
+          : `${limit - used} free left this month.`}
+      </p>
+      {earlier.length > 0 && (
+        <ul className="mt-4 space-y-1 border-t border-hairline pt-3 text-sm">
+          {earlier.map((m) => (
+            <li key={m.month} className="flex justify-between text-muted">
+              <span>{monthName(m.month)}</span>
+              <span className="tabular-nums">{m.used}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

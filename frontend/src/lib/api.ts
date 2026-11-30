@@ -386,6 +386,8 @@ export interface TrackedPackage {
 export interface PackagesResponse {
   packages: TrackedPackage[];
   usedThisMonth: number;
+  /** Registrations per month ("YYYY-MM", UTC), newest first. */
+  usedByMonth?: { month: string; used: number }[];
   monthlyLimit: number;
   configured: boolean;
 }
