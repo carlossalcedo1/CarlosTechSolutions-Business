@@ -187,6 +187,32 @@ if [ "$DO_BACKEND" = "1" ]; then
 		echo "  cd deploy && docker compose logs --tail=50 api" >&2
 		exit 1
 	fi
+
+	# The listing editor (deploy/ctsb-admin.service) is the same backend run
+	# from this checkout, and uvicorn keeps the code it started with — so
+	# without a restart it goes on serving the previous version's routes.
+	#
+	# Skipped when the admin panel's Deploy button started this run: then
+	# this script is the editor's own child (it shares the service's
+	# cgroup), and restarting it would lose the handle the panel uses to
+	# report whether the deploy succeeded. Panel deploys publish inventory,
+	# not code, so there's nothing new for the editor to load anyway.
+	if systemctl --user cat ctsb-admin.service >/dev/null 2>&1; then
+		if grep -q "ctsb-admin.service" /proc/self/cgroup 2>/dev/null; then
+			echo "Listing editor: not restarted (this deploy was started from it)."
+		else
+			step "Restarting the listing editor"
+			if systemctl --user restart ctsb-admin.service \
+				&& sleep 2 && systemctl --user is-active --quiet ctsb-admin.service; then
+				echo "Listing editor OK."
+			else
+				# A warning, not a failure: the site itself is already up
+				# on the new version. Only listing edits are affected.
+				warn "The listing editor didn't come back up — the site is fine, but listing edits will fail."
+				echo "  journalctl --user -u ctsb-admin -n 50" >&2
+			fi
+		fi
+	fi
 fi
 
 step "Deployed"
