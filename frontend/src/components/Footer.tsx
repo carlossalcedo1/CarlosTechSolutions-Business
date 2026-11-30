@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Logo } from "./Logo";
-import { INQUIRY_EMAIL, CONTACT_PHONE, EBAY_PROFILE_URL } from "../lib/constants";
+import { REQUEST_EMAIL, CONTACT_PHONE, EBAY_PROFILE_URL } from "../lib/constants";
 import { MissionMark } from "./MissionMark";
 
 type FooterLink = {
@@ -64,8 +64,8 @@ export function Footer() {
             <p className="font-semibold text-ink">Carlos Salcedo</p>
             <ul className="mt-2 space-y-1.5 text-[15px] text-muted">
               <li>
-                <a href={`mailto:${INQUIRY_EMAIL}`} className="hover:text-ink">
-                  {INQUIRY_EMAIL}
+                <a href={`mailto:${REQUEST_EMAIL}`} className="hover:text-ink">
+                  {REQUEST_EMAIL}
                 </a>
               </li>
               <li>
@@ -104,7 +104,7 @@ export function Footer() {
                   </text>
                 </svg>
               </a>
-              <a href={`mailto:${INQUIRY_EMAIL}`} aria-label="Email" className="hover:text-ink">
+              <a href={`mailto:${REQUEST_EMAIL}`} aria-label="Email" className="hover:text-ink">
                 <svg
                   width="18"
                   height="18"

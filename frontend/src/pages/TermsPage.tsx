@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { INQUIRY_EMAIL, CONTACT_PHONE } from "../lib/constants";
+import { REQUEST_EMAIL, CONTACT_PHONE } from "../lib/constants";
 
 // DRAFT TERMS — like the return policy, customers can hold you to these.
 // Read the "as-is" warranty line, the liability cap, and the trade-in
@@ -112,8 +112,8 @@ export function TermsPage() {
               {CONTACT_PHONE}
             </a>{" "}
             or email{" "}
-            <a href={`mailto:${INQUIRY_EMAIL}`} className="text-brand hover:underline">
-              {INQUIRY_EMAIL}
+            <a href={`mailto:${REQUEST_EMAIL}`} className="text-brand hover:underline">
+              {REQUEST_EMAIL}
             </a>
             .
           </p>

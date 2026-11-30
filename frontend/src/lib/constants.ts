@@ -9,14 +9,11 @@ export const CATEGORIES: Category[] = ["Phones", "Tablets", "Computers", "Access
 export const CONDITIONS: Condition[] = ["New", "A+ - Excellent", "B - Good", "C - Fair"];
 
 /**
- * Two inboxes, split by what the message is asking for. Keeping them apart
- * means a repair request never gets buried under "is this still available?"
- * — and later, the API can route form submissions to the right one.
+ * The one inbox customers write to. There used to be a second, inquiry@,
+ * for questions as opposed to requests; it was dropped in the move to
+ * nexfixtech.com, so everything comes here.
  */
-/** Someone wants you to DO something: repair, unlock, trade-in, return, pickup. */
-export const REQUEST_EMAIL = "request@carlostechsolutions.com";
-/** Someone wants to KNOW something: availability, pricing, general questions. */
-export const INQUIRY_EMAIL = "inquiry@carlostechsolutions.com";
+export const REQUEST_EMAIL = "request@nexfixtech.com";
 export const CONTACT_PHONE = "(305) 763-2541";
 /** The same number in E.164, for tel: and sms: hrefs. Most dialers cope with
  *  the formatted version above, but sms: is the fussier of the two and some
