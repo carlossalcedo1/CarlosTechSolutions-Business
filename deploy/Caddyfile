@@ -22,6 +22,23 @@
 	# handled here and never falls through to the SPA fallback below.
 	# Without that, try_files would happily answer an API 404 with
 	# index.html, and the frontend would try to parse HTML as JSON.
+	# The listing editor's routes go to ctsb-admin.service on the host, not
+	# the container: they write the repo's inventory files and run
+	# deploy.sh, which only the host checkout has. Caddy sorts `handle`
+	# blocks by path length, so these win over /api/* below regardless of
+	# order. If the service is down these 502 — the rest of the site and
+	# admin panel are unaffected.
+	handle /api/admin/inventory* {
+		reverse_proxy 172.19.0.1:8082 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle /api/admin/deploy* {
+		reverse_proxy 172.19.0.1:8082 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
 	handle /api/* {
 		reverse_proxy api:8000 {
 			# The API is not on the public internet, but it is behind a

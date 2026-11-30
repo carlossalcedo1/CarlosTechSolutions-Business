@@ -1,0 +1,41 @@
+# The listing editor: the same API, run on the host from this checkout.
+#
+# Why it exists: editing listings writes scripts/items.json and photos into
+# frontend/public/items/, and publishing them means running deploy.sh —
+# none of which exists inside the ctsb-api container, and a container can't
+# run a deploy that restarts itself. So Caddy sends only the editor's routes
+# here (/api/admin/inventory*, /api/admin/deploy* — see Caddyfile) and
+# everything else to the container as before.
+#
+# Sign-in is shared, not duplicated: both read backend/data (the container
+# bind-mounts it), so a session made by the container's login is valid here.
+#
+# Listens on the ctsb_web bridge's gateway, 172.19.0.1, which is the host
+# as Caddy's container sees it — not on 0.0.0.0, so the LAN can't reach it.
+# ufw has to allow that one hop:
+#   sudo ufw allow in on br-4116415b7041 from 172.19.0.0/16 to 172.19.0.1 port 8082 proto tcp
+#
+# Install (user service; linger is on, so it runs without a login):
+#   mkdir -p ~/.config/systemd/user
+#   ln -sf ~/cts/deploy/ctsb-admin.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now ctsb-admin
+# Logs: journalctl --user -u ctsb-admin -f
+
+[Unit]
+Description=CTS listing editor (admin inventory + deploy API)
+
+[Service]
+WorkingDirectory=%h/cts
+EnvironmentFile=%h/cts/deploy/.env
+Environment=PYTHONPATH=%h/cts PYTHONUNBUFFERED=1
+ExecStart=%h/cts/.venv/bin/uvicorn backend.app.main:app --host 172.19.0.1 --port 8082 --workers 1
+# Restart covers boot order too: until Docker has brought up the ctsb_web
+# network, 172.19.0.1 doesn't exist to bind to.
+Restart=always
+RestartSec=5
+# A panel-started deploy is this service's child. Without this, restarting
+# the service mid-deploy would kill the deploy halfway through.
+KillMode=process
+
+[Install]
+WantedBy=default.target

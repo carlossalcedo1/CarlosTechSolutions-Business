@@ -60,11 +60,19 @@ services:
     # over the internal network; nothing else needs to.
     env_file:
       - .env
+    # Runs as carlos (uid 1000), not the image's ctsb user, so the files it
+    # writes in the bind mount below stay readable and writable by the
+    # listing editor (ctsb-admin.service), which runs as carlos on the host.
+    user: "1000:1000"
     volumes:
-      # Sold-state store + subscriber list (app/sold_store.py). Named volume,
-      # not a bind mount, so a redeploy doesn't reset what's sold — only
-      # `down -v` destroys it.
-      - api_data:/app/backend/data
+      # Everything runtime: sold state, orders, sessions, codes, packages.
+      # A bind mount of the repo's backend/data (gitignored) rather than a
+      # named volume, because the listing editor — the same app run on the
+      # host from this checkout, see ctsb-admin.service — has to see the
+      # same sessions to know you're signed in, and the same sold counts.
+      # A redeploy doesn't touch it. The old named volume, api_data, is
+      # kept below untouched as a backup from before the move (2026-11-30).
+      - ../backend/data:/app/backend/data
     networks:
       - web
 
@@ -74,4 +82,6 @@ networks:
 volumes:
   caddy_data:
   caddy_config:
+  # No longer mounted (see api's volumes). Holds the data as it was on
+  # 2026-11-30; delete with `docker volume rm ctsb_api_data` once satisfied.
   api_data:
