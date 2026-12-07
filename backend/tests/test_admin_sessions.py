@@ -189,6 +189,16 @@ def test_verify_sets_a_session_cookie(client, sent):
     assert "samesite=lax" in cookie.lower()
 
 
+def test_session_cookie_outlives_the_browser_for_the_session_lifetime(client, sent):
+    # Without Max-Age it's a browser-session cookie, which iOS Safari drops
+    # whenever it unloads the page: the phone gets signed out daily while
+    # the server-side session is still good.
+    from backend.app.sessions import SESSION_SECONDS
+
+    res = _sign_in(client, sent)
+    assert f"Max-Age={SESSION_SECONDS}" in res.headers["set-cookie"]
+
+
 def test_cookie_is_not_secure_against_a_plain_http_site_url(client, sent):
     # The dev settings use http://localhost. A Secure cookie is simply not
     # sent over http, so hardcoding it would make local sign-in impossible

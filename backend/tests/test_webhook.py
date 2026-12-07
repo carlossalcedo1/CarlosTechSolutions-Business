@@ -195,6 +195,20 @@ class TestThePushContents:
         assert "Sold: " in sent["pushes"][0]["message"]
 
 
+    def test_a_real_stripe_event_object_still_pushes(self, client, sent, webhook):
+        """Production hands the handler a stripe.Event, not a dict, and an
+        Event raises on .get(). The dict events above can't catch that; this
+        one can (it's how every live sale push failed in Dec 2026)."""
+        import stripe
+
+        event = stripe.Event.construct_from(make_event(make_session(), created=1764178200), "sk_test")
+        response = webhook(client, event)
+
+        assert response.status_code == 200
+        assert len(sent["pushes"]) == 1
+        assert "Sold: 11/26/2025 12:30" in sent["pushes"][0]["message"]
+
+
 class TestCodeOnlySale:
     """A code sale is priced and described by the code's own record, not the
     catalog — the item was never on the shop."""

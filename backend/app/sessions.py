@@ -40,7 +40,7 @@ COOKIE_NAME = "nexfix_admin_session"
 # Using the session does not extend it.
 SESSION_DAYS = 3
 
-_SESSION_SECONDS = SESSION_DAYS * 24 * 60 * 60
+SESSION_SECONDS = SESSION_DAYS * 24 * 60 * 60
 
 
 def _hash(token: str) -> str:
@@ -81,7 +81,7 @@ class SessionStore:
             sessions[_hash(token)] = {
                 "username": username,
                 "created_at": now,
-                "expires_at": now + _SESSION_SECONDS,
+                "expires_at": now + SESSION_SECONDS,
             }
             self._write(data)
 

@@ -46,11 +46,13 @@ warn() { printf '\033[1;33mWARNING: %s\033[0m\n' "$1" >&2; }
 # context (../ = repo root) resolve the way the compose file expects.
 compose() { (cd "$DEPLOY_DIR" && docker compose "$@"); }
 
-step "Checking for local changes"
-if ! git diff --quiet || ! git diff --cached --quiet; then
-	echo "Working tree is dirty. Commit or stash before deploying." >&2
+# Uncommitted changes don't block a deploy: the admin panel's Deploy button
+# runs this script from a phone, where committing isn't an option, so a
+# half-finished change on this machine must not stop listing edits from
+# going live. Listed here so the deploy log shows what went out with it.
+if [ -n "$(git status --porcelain)" ]; then
+	warn "Deploying with uncommitted changes:"
 	git status --short >&2
-	exit 1
 fi
 
 step "Checking the catalog"

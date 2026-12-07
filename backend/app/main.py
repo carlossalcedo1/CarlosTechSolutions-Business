@@ -43,7 +43,7 @@ from .schemas import (
     SubscribeRequest,
     TradeInRequest,
 )
-from .sessions import COOKIE_NAME, SessionStore
+from .sessions import COOKIE_NAME, SESSION_SECONDS, SessionStore
 from .sold_store import SoldStore
 
 logger = logging.getLogger("app.main")
@@ -277,7 +277,9 @@ async def stripe_webhook(request: Request, settings: Settings = Depends(get_sett
                         # The event's created time, not now(): Stripe retries,
                         # and a retry should still report when the sale
                         # happened rather than when the retry landed.
-                        sold_at=event.get("created"),
+                        # Brackets, not .get(): a real stripe.Event raises on
+                        # .get() (only the dict events in tests allow it).
+                        sold_at=event["created"],
                         timezone_name=settings.timezone,
                         site_url=settings.site_url,
                     )
@@ -539,10 +541,12 @@ def _set_session_cookie(response: Response, token: str, settings: Settings) -> N
     into the panel from anywhere else lands you signed out, which reads as
     a bug. Lax still blocks the cross-site POSTs that CSRF needs.
 
-    max_age is left off on purpose, making this a session cookie that dies
-    with the browser. The real lifetime lives server-side in sessions.py,
-    where it can actually be revoked; a long-lived cookie would just be a
-    second, unrevokable copy of that decision.
+    max_age matches the server-side lifetime in sessions.py. Without it this
+    is a browser-session cookie, and iOS Safari discards those whenever it
+    closes or unloads the tab or home-screen app, signing the phone out
+    every day or so while the server still holds a valid session. Revocation
+    is unaffected: the cookie only carries the token, and a revoked or
+    expired token is refused server-side whatever the cookie says.
     """
     response.set_cookie(
         COOKIE_NAME,
@@ -551,6 +555,7 @@ def _set_session_cookie(response: Response, token: str, settings: Settings) -> N
         secure=settings.cookies_require_https,
         samesite="lax",
         path="/",
+        max_age=SESSION_SECONDS,
     )
 
 
