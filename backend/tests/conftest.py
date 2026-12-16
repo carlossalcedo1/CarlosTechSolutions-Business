@@ -34,6 +34,22 @@ from backend.app.sessions import SessionStore
 from backend.app.sold_store import SoldStore
 from backend.tests.helpers import make_item
 
+@pytest.fixture(autouse=True)
+def _no_real_env(monkeypatch):
+    """Clear every Settings field from the process environment.
+
+    _env_file=None below keeps a .env *file* out, but pydantic-settings
+    still reads environment variables. The admin panel's Deploy button runs
+    deploy.sh from ctsb-admin.service, which loads deploy/.env into its
+    environment — so without this, the suite saw the real Resend and Shippo
+    keys, failed the "not configured" tests, and blocked every phone deploy
+    (and one test registered a tracking number with the real Shippo).
+    """
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def settings(tmp_path) -> Settings:
     """_env_file=None matters: without it pydantic-settings would read a real
