@@ -6,6 +6,16 @@
 #   ./deploy/deploy.sh --backend-only   skip the npm build
 #   ./deploy/deploy.sh --frontend-only  skip the API rebuild
 #   ./deploy/deploy.sh --skip-tests     deploy without running pytest
+#   ./deploy/deploy.sh --listings       publish inventory only (the panel's
+#                                       Deploy button): rebuild the site,
+#                                       reload the API's catalog. No tests,
+#                                       no API image — seconds, not a minute.
+#
+# --listings is safe to skip the tests because it ships no new API code:
+# the API reads scripts/items.json through a bind mount and only needs a
+# restart to load it, and every listing was validated when it was saved.
+# It does rebuild the site from this checkout, so any uncommitted frontend
+# code goes out with it — the same as the full deploy always has.
 #
 # The test suite is a gate, not a suggestion: a failure stops the deploy.
 # --skip-tests exists for the 2am "the site is down and I know why" case,
@@ -28,12 +38,14 @@ cd "$REPO_ROOT"
 DO_FRONTEND=1
 DO_BACKEND=1
 DO_TESTS=1
+LISTINGS_ONLY=0
 
 for arg in "$@"; do
 	case "$arg" in
 		--backend-only)  DO_FRONTEND=0 ;;
 		--frontend-only) DO_BACKEND=0 ;;
 		--skip-tests)    DO_TESTS=0 ;;
+		--listings)      LISTINGS_ONLY=1; DO_BACKEND=0; DO_TESTS=0 ;;
 		-h|--help)       sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
 		*) echo "Unknown option: $arg" >&2; exit 2 ;;
 	esac
@@ -134,8 +146,12 @@ else
 fi
 
 if [ "$DO_FRONTEND" = "1" ]; then
-	step "Installing frontend dependencies"
-	(cd frontend && npm ci)
+	# A listings deploy changes no dependencies, so it reuses what's
+	# installed — unless nothing is.
+	if [ "$LISTINGS_ONLY" = "0" ] || [ ! -d frontend/node_modules ]; then
+		step "Installing frontend dependencies"
+		(cd frontend && npm ci)
+	fi
 
 	step "Building frontend"
 	(cd frontend && npm run build)
@@ -153,6 +169,15 @@ if [ "$DO_BACKEND" = "1" ]; then
 	compose up -d api
 fi
 
+if [ "$LISTINGS_ONLY" = "1" ]; then
+	# The API loads the catalog once, at boot, from the bind-mounted
+	# scripts/ — so a restart is the reload. `up -d` first applies any
+	# change to the compose file (a no-op otherwise); then the restart.
+	step "Reloading the API's catalog"
+	compose up -d api
+	compose restart api
+fi
+
 step "Starting Caddy and cloudflared (no-op if already up)"
 compose up -d caddy cloudflared
 
@@ -168,17 +193,19 @@ else
 	exit 1
 fi
 
-if [ "$DO_BACKEND" = "1" ]; then
+if [ "$DO_BACKEND" = "1" ] || [ "$LISTINGS_ONLY" = "1" ]; then
 	printf 'Waiting for the API'
 	api_ok=0
-	for _ in $(seq 1 20); do
+	# Every half second for up to 40s: a catalog reload is back in about
+	# two, and a 2s poll would round most of that up to a full extra wait.
+	for _ in $(seq 1 80); do
 		if curl -fsS -o /dev/null --max-time 3 http://127.0.0.1:8081/api/health 2>/dev/null; then
 			api_ok=1
 			printf ' ready\n'
 			break
 		fi
 		printf '.'
-		sleep 2
+		sleep 0.5
 	done
 
 	if [ "$api_ok" = "1" ]; then
@@ -199,7 +226,8 @@ if [ "$DO_BACKEND" = "1" ]; then
 	# cgroup), and restarting it would lose the handle the panel uses to
 	# report whether the deploy succeeded. Panel deploys publish inventory,
 	# not code, so there's nothing new for the editor to load anyway.
-	if systemctl --user cat ctsb-admin.service >/dev/null 2>&1; then
+	# A listings deploy ships no code, so the editor has nothing to reload.
+	if [ "$LISTINGS_ONLY" = "0" ] && systemctl --user cat ctsb-admin.service >/dev/null 2>&1; then
 		if grep -q "ctsb-admin.service" /proc/self/cgroup 2>/dev/null; then
 			echo "Listing editor: not restarted (this deploy was started from it)."
 		else

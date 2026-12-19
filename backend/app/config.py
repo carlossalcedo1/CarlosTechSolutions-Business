@@ -34,11 +34,11 @@ class Settings(BaseSettings):
     stripe_webhook_secret: str = ""
     resend_api_key: str = ""
     resend_audience_id: str = ""
-    # General form notifications (contact, trade-in).
+    # General form notifications (contact).
     notify_email: str = ""
     # "Cha-ching" sold alerts, kept separate on purpose — see main.py's
     # webhook handler — so a sale notice doesn't sit in the same inbox as
-    # customer contact/trade-in mail. Falls back to notify_email if unset
+    # customer contact mail. Falls back to notify_email if unset
     # rather than requiring both to be configured.
     sale_notify_email: str = ""
     site_url: str = "http://localhost:5173"

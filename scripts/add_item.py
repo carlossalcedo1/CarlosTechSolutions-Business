@@ -29,6 +29,7 @@ from app.inventory import (
     REPO_ROOT,
     STANDARD_DESCRIPTION,
     build_name,
+    build_slug_source,
     open_pillow,
     parse_price_cents,
     parse_quantity,
@@ -221,11 +222,10 @@ def main() -> int:
     storage = ask("Storage (e.g. 128GB)")
     condition = ask_choice("Condition:", [c.value for c in Condition])
 
-    # The title is never typed by hand — it's always Brand Model Storage,
-    # so cards and search stay consistent across every item. Condition is
-    # shown separately (already surfaced at the bottom of the product page).
-    name = build_name(brand, model, storage)
-    item_id = slugify(name)
+    # The title is never typed by hand — see build_name for the rule
+    # (Brand Model; storage goes in the spec line, except for computers).
+    name = build_name(brand, model, storage, category)
+    item_id = slugify(build_slug_source(brand, model, storage))
     while item_id in existing_ids:
         print(f"  ! id '{item_id}' already exists")
         item_id = slugify(ask("Unique id (e.g. iphone-13-128-b)"))
@@ -233,7 +233,7 @@ def main() -> int:
     inventory_id = ask("Inventory ID (cross-references your Notion database)")
     price_cents = ask_price_cents()
     quantity = ask_quantity()
-    spec_line = ask("Short spec line for cards (e.g. 128GB . Unlocked)")
+    spec_line = ask("Short spec line for cards (e.g. 128GB - Unlocked - 91% Health)")
     specs = ask_specs()
     featured = ask_bool("Feature on the homepage?", default=False)
     try:

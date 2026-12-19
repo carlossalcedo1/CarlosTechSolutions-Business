@@ -212,7 +212,6 @@ export function AdminOrdersPage() {
     <div>
       <AdminPageHeader
         title="Orders"
-        description="Every paid order, grouped by where it is. Orders show up here from the moment Stripe confirms payment."
       />
 
       {notice && (

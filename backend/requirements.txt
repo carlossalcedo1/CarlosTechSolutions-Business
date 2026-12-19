@@ -16,3 +16,6 @@ resend>=2.4
 # works locally (macOS/Debian have /usr/share/zoneinfo) and raises in the
 # container. This wheel is the database, so both behave the same.
 tzdata>=2024.2
+# Passkeys (app/passkey_auth.py): WebAuthn challenge generation and
+# signature verification.
+webauthn>=3.1

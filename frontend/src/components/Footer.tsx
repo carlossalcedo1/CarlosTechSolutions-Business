@@ -28,7 +28,7 @@ const COLUMNS: Array<{ heading: string; links: FooterLink[] }> = [
     heading: "Services",
     links: [
       { label: "Device unlocking", to: "/services" },
-      { label: "Sell or trade in", to: "/sell" },
+      { label: "Sell or trade in", to: "/services?service=sell" },
       { label: "Fix your device", to: "/services" },
       { label: "Return policy", to: "/returns" },
     ],
@@ -43,6 +43,9 @@ const COLUMNS: Array<{ heading: string; links: FooterLink[] }> = [
     ],
   },
 ];
+
+// The Contact page with its message window already open.
+const CONTACT_FORM = "/contact?message=1";
 
 export function Footer() {
   return (
@@ -64,9 +67,11 @@ export function Footer() {
             <p className="font-semibold text-ink">Carlos Salcedo</p>
             <ul className="mt-2 space-y-1.5 text-[15px] text-muted">
               <li>
-                <a href={`mailto:${REQUEST_EMAIL}`} className="hover:text-ink">
+                {/* To the contact form, opened — messages reach the phone
+                    (see ContactPage), where a mailto: would reach an inbox. */}
+                <Link to={CONTACT_FORM} className="hover:text-ink">
                   {REQUEST_EMAIL}
-                </a>
+                </Link>
               </li>
               <li>
                 <a href={`tel:${CONTACT_PHONE}`} className="hover:text-ink">
@@ -104,7 +109,7 @@ export function Footer() {
                   </text>
                 </svg>
               </a>
-              <a href={`mailto:${REQUEST_EMAIL}`} aria-label="Email" className="hover:text-ink">
+              <Link to={CONTACT_FORM} aria-label="Send us a message" className="hover:text-ink">
                 <svg
                   width="18"
                   height="18"
@@ -116,7 +121,7 @@ export function Footer() {
                   <rect x="2.5" y="4.5" width="19" height="15" rx="2" />
                   <path d="M3 6l9 6.5L21 6" />
                 </svg>
-              </a>
+              </Link>
             </div>
           </div>
         </div>

@@ -4,7 +4,6 @@ import { HomePage } from "./pages/HomePage";
 import { ShopPage } from "./pages/ShopPage";
 import { ProductDetailPage } from "./pages/ProductDetailPage";
 import { CodePage } from "./pages/CodePage";
-import { SellDevicePage } from "./pages/SellDevicePage";
 import { AboutPage } from "./pages/AboutPage";
 import { ContactPage } from "./pages/ContactPage";
 import { CheckoutSuccessPage } from "./pages/CheckoutSuccessPage";
@@ -50,7 +49,9 @@ export function App() {
           <Route path="product/:id" element={<ProductDetailPage />} />
           <Route path="code" element={<CodePage />} />
           <Route path="code/:code" element={<CodePage />} />
-          <Route path="sell" element={<SellDevicePage />} />
+          {/* The old Sell page is gone; links already out there land on
+              the Services page's Sell a Device instead of a 404. */}
+          <Route path="sell" element={<Navigate to="/services?service=sell" replace />} />
           <Route path="about" element={<AboutPage />} />
           <Route path="contact" element={<ContactPage />} />
           <Route path="checkout/success" element={<CheckoutSuccessPage />} />

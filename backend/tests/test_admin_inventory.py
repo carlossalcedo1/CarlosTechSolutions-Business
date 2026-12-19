@@ -148,13 +148,23 @@ def test_create_builds_the_listing_like_the_cli(admin, settings):
     item = res.json()
     # Same derivations as add_item.py: name from brand/model/storage, id
     # slugged from the name, the boilerplate description, today's date.
-    assert item["name"] == "Apple iPhone 13 128GB"
+    # Brand Model: storage lives in the spec line now, but stays in the id
+    # so the same phone in two sizes still gets two readable links.
+    assert item["name"] == "Apple iPhone 13"
     assert item["id"] == "apple-iphone-13-128gb"
     assert item["priceCents"] == 28999
     assert item["specs"] == ["Battery 91%", "Factory unlocked"]
     assert item["description"] == STANDARD_DESCRIPTION
     assert item["dateAdded"] == dt.date.today().isoformat()
     assert item["images"] == []
+
+
+def test_computers_keep_storage_in_the_title(admin):
+    item = admin.post(
+        "/api/admin/inventory",
+        data=form(category="Computers", brand="Dell", model="Optiplex 7050 i7-7700", storage="256GB SSD"),
+    ).json()
+    assert item["name"] == "Dell Optiplex 7050 i7-7700 256GB SSD"
 
 
 def test_create_writes_the_catalog(admin, settings):
@@ -294,11 +304,11 @@ def test_edit_reaches_checkout_immediately(admin, listed):
     assert admin.app.state.catalog[listed].priceCents == 10000
 
 
-def test_editing_brand_renames_but_keeps_the_url(admin, settings, listed):
+def test_editing_model_renames_but_keeps_the_url(admin, settings, listed):
     after = admin.patch(
-        f"/api/admin/inventory/{listed}", json={"field": "storage", "value": "256GB"}
+        f"/api/admin/inventory/{listed}", json={"field": "model", "value": "iPad Air 4 (Mint)"}
     ).json()["after"]
-    assert after["name"].endswith("256GB")
+    assert after["name"].endswith("iPad Air 4 (Mint)")
     # The id is the URL. Changing it would break every link already shared.
     assert after["id"] == listed
 
@@ -357,7 +367,8 @@ def test_update_changes_every_field_and_keeps_the_url(admin, settings, with_phot
     assert res.status_code == 200
     after = res.json()
     assert after["id"] == with_photos["id"]
-    assert after["name"] == "Apple iPhone 13 256GB"
+    assert after["name"] == "Apple iPhone 13"
+    assert after["storage"] == "256GB"
     assert after["priceCents"] == 19900
     assert after["featured"] is True
     assert after["specs"] == ["One", "Two"]
@@ -514,11 +525,25 @@ def test_deploy_runs_the_script_from_the_repo_root(admin, settings, fake_popen):
     assert res.status_code == 202
     assert res.json()["status"] == "running"
     proc = fake_popen.instances[0]
-    assert proc.args == [str(settings.deploy_script)]
+    # The panel's Deploy button publishes listings only, by default.
+    assert proc.args == [str(settings.deploy_script), "--listings"]
+    assert res.json()["mode"] == "listings"
     assert proc.kwargs["cwd"] == settings.deploy_script.resolve().parents[1]
     # It recreates the API's own container on the NUC, so it must not be
     # killed along with the process that started it.
     assert proc.kwargs["start_new_session"] is True
+
+
+def test_full_deploy_runs_the_whole_script(admin, settings, fake_popen):
+    res = admin.post("/api/admin/deploy", json={"mode": "full"})
+    assert res.status_code == 202
+    assert fake_popen.instances[0].args == [str(settings.deploy_script)]
+    assert res.json()["mode"] == "full"
+
+
+def test_deploy_rejects_an_unknown_mode(admin, fake_popen):
+    assert admin.post("/api/admin/deploy", json={"mode": "everything"}).status_code == 422
+    assert fake_popen.instances == []
 
 
 def test_only_one_deploy_at_a_time(admin, fake_popen):

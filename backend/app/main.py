@@ -24,6 +24,7 @@ from .login_codes import LoginCodeStore, normalize_username
 from .notifier import PushError, send_push, send_push_strict
 from .orders import OrderStore, order_from_session
 from .packages import PackageStore
+from . import passkey_auth
 from .passkeys import PasskeyStore
 from .payments import create_checkout_session, verify_webhook
 from .ratelimit import RateLimiter, client_ip
@@ -31,7 +32,9 @@ from .schemas import (
     ServiceRequest,
     AdminLoginRequest,
     AdminMeResponse,
+    AdminPasskeyFinishRequest,
     AdminPasskeyRequest,
+    PasskeyRegisterRequest,
     AdminUser,
     AdminVerifyRequest,
     CheckoutRequest,
@@ -41,7 +44,6 @@ from .schemas import (
     OkResponse,
     SoldItemsResponse,
     SubscribeRequest,
-    TradeInRequest,
 )
 from .sessions import COOKIE_NAME, SESSION_SECONDS, SessionStore
 from .sold_store import SoldStore
@@ -388,36 +390,6 @@ def service_request(
     return OkResponse()
 
 
-@app.post("/api/trade-in", response_model=OkResponse)
-def trade_in(body: TradeInRequest, request: Request, settings: Settings = Depends(get_settings)):
-    _guard(request)
-    if body.website:
-        return OkResponse()
-
-    lines = [f"Name: {html.escape(body.name)}", f"Email: {html.escape(body.email)}"]
-    if body.phone:
-        lines.append(f"Phone: {html.escape(body.phone)}")
-    lines.append(f"IMEI: {html.escape(body.imei)}")
-    lines.append(f"Condition: {html.escape(body.condition)}")
-    lines.append(f"Unlock status: {html.escape(body.unlock_status)}")
-    if body.carrier:
-        lines.append(f"Carrier: {html.escape(body.carrier)}")
-    if body.battery_health:
-        lines.append(f"Battery health: {html.escape(body.battery_health)}")
-    if body.notes:
-        lines.append(f"Notes: {html.escape(body.notes)}")
-
-    if settings.notify_email:
-        send_email(
-            settings,
-            to=settings.notify_email,
-            subject="New trade-in submission",
-            html="<p>" + "</p><p>".join(lines) + "</p>",
-            reply_to=body.email,
-        )
-    return OkResponse()
-
-
 @app.post("/api/admin/login", response_model=OkResponse)
 def admin_login(
     body: AdminLoginRequest, request: Request, settings: Settings = Depends(get_settings)
@@ -470,16 +442,11 @@ def admin_login(
     return OkResponse()
 
 
-@app.post("/api/admin/passkey/begin", response_model=OkResponse)
+@app.post("/api/admin/passkey/begin")
 def admin_passkey_begin(
     body: AdminPasskeyRequest, request: Request, settings: Settings = Depends(get_settings)
 ):
-    """Start a passkey sign-in, if there's a passkey to start it with.
-
-    Today this only ever refuses, because nothing enrols a passkey yet —
-    that's a button in the admin panel's settings, and there's no admin
-    panel. The refusal is the real, correct answer rather than a stub: no
-    credential on file genuinely means you cannot sign in this way.
+    """Start a passkey sign-in: the challenge for this admin's devices to sign.
 
     "Not enrolled." is also the answer for a username that isn't an admin
     at all. Deliberately: /api/admin/login already has to distinguish those
@@ -494,19 +461,44 @@ def admin_passkey_begin(
         logger.exception("ADMIN_USERNAMES is malformed — refusing all admin logins")
         raise HTTPException(status_code=500, detail="Admin sign-in is misconfigured.")
 
-    if username not in allowlist or not request.app.state.passkey_store.has_credential(
-        username
-    ):
+    store = request.app.state.passkey_store
+    if username not in allowlist or not store.has_credential(username):
         raise HTTPException(status_code=400, detail="Not enrolled.")
 
-    # Unreachable until enrolment exists. When it does, this is where the
-    # WebAuthn ceremony starts: build a challenge, store it against the
-    # username with a short expiry the way login_codes.py does, and return
-    # it with the allowed credential ids for the browser to sign.
-    raise HTTPException(
-        status_code=501,
-        detail="Passkey sign-in isn't finished yet. Use a confirmation code.",
-    )
+    return passkey_auth.authentication_options(store, settings, username)
+
+
+@app.post("/api/admin/passkey/finish", response_model=OkResponse)
+def admin_passkey_finish(
+    body: AdminPasskeyFinishRequest,
+    request: Request,
+    response: Response,
+    settings: Settings = Depends(get_settings),
+):
+    """Step two: the signed challenge for a session, as /verify does with a
+    code. The allowlist is checked again here — someone removed from it
+    since enrolling mustn't get back in on an old passkey."""
+    _admin_limiter.check(client_ip(request))
+
+    username = normalize_username(body.username)
+    try:
+        allowed = username in settings.admin_allowlist
+    except ValueError:
+        raise HTTPException(status_code=500, detail="Admin sign-in is misconfigured.")
+    try:
+        if not allowed:
+            raise passkey_auth.PasskeyError(
+                "Passkey sign-in didn't work. Try again, or use a confirmation code."
+            )
+        passkey_auth.finish_authentication(
+            request.app.state.passkey_store, settings, username, body.credential
+        )
+    except passkey_auth.PasskeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    token = request.app.state.session_store.create(username)
+    _set_session_cookie(response, token, settings)
+    return OkResponse()
 
 
 @app.post("/api/admin/verify", response_model=OkResponse)
@@ -604,6 +596,57 @@ app.include_router(shippo_webhook_router)
 # The one admin-made thing that's public: a code's photos, which the buyer
 # holding the code has to be able to load. See admin_codes.py.
 app.include_router(code_photos_router)
+
+
+# --- passkeys: enrol, list, remove (Settings tab, signed in) ----------------
+
+
+def _passkey_view(cred: dict) -> dict:
+    # The public key stays server-side; the panel only needs to name it.
+    return {
+        "id": cred["credential_id"],
+        "label": cred.get("label") or "Passkey",
+        "createdAt": cred.get("created_at"),
+        "lastUsedAt": cred.get("last_used_at"),
+    }
+
+
+@app.get("/api/admin/passkeys")
+def list_passkeys(request: Request, username: str = Depends(require_admin)):
+    creds = request.app.state.passkey_store.list_credentials(username)
+    return {"passkeys": [_passkey_view(c) for c in creds]}
+
+
+@app.post("/api/admin/passkeys/register/begin")
+def passkey_register_begin(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    username: str = Depends(require_admin),
+):
+    return passkey_auth.registration_options(request.app.state.passkey_store, settings, username)
+
+
+@app.post("/api/admin/passkeys/register/finish")
+def passkey_register_finish(
+    body: PasskeyRegisterRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    username: str = Depends(require_admin),
+):
+    try:
+        record = passkey_auth.finish_registration(
+            request.app.state.passkey_store, settings, username, body.credential, body.label
+        )
+    except passkey_auth.PasskeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return _passkey_view(record)
+
+
+@app.delete("/api/admin/passkeys/{credential_id}", response_model=OkResponse)
+def remove_passkey(credential_id: str, request: Request, username: str = Depends(require_admin)):
+    if not request.app.state.passkey_store.remove_credential(username, credential_id):
+        raise HTTPException(status_code=404, detail="That passkey isn't on your account.")
+    return OkResponse()
 
 
 @app.get("/api/admin/me", response_model=AdminMeResponse)

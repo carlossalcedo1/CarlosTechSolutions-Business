@@ -13,7 +13,7 @@ import {
 import { createListing, ApiError, type AdminItem } from "../../../lib/api";
 
 // scripts/add_item.py as a form. Same fields in the same order, the same
-// derived title (Brand Model Storage — never typed), and the same server-
+// derived title (see build_name — never typed), and the same server-
 // side validation and photo conversion, because the API runs the CLI's own
 // code. Built for a phone first: one column, 16px inputs, native selects,
 // and photos straight from the camera roll. The boxes themselves live in
@@ -70,7 +70,6 @@ export function CreateListingPage() {
         <BackToList />
         <AdminPageHeader
           title="Listed"
-          description="Saved to the catalog. It reaches the shop when you deploy."
         />
         <div className="mt-6 max-w-xs">
           <ProductCard item={created} />
@@ -95,7 +94,6 @@ export function CreateListingPage() {
       <BackToList />
       <AdminPageHeader
         title="Create Listing"
-        description="Same as add_item.py. The title is built for you from brand, model and storage."
       />
 
       <form onSubmit={submit} className="mt-6 space-y-5">

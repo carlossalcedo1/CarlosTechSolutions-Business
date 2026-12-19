@@ -2,23 +2,17 @@
 
 Same JSON-on-the-volume shape as login_codes.py and sold_store.py. A handful
 of admins with a couple of devices each is nowhere near wanting a database.
+Enrolment is the Settings tab's "Add a passkey"; the ceremonies themselves
+live in passkey_auth.py.
 
-Nothing enrols a passkey yet — that's a button in the admin panel's settings,
-and the panel doesn't exist. So this store is empty in practice and
-`has_credential` answers False for everyone, which is exactly what the
-sign-in page needs to show "Not enrolled." The shape of a record is settled
-here anyway, because the sign-in path has to be written against something.
+What's stored is what WebAuthn verification needs: the credential id the
+authenticator hands back, its public key (both base64url), and the
+signature counter. None of it is secret — a public key is public, and the
+id is an opaque handle — so unlike login_codes.py there's nothing here to
+hash. Losing this file means re-enrolling devices, not a breach.
 
-What's stored is what WebAuthn verification needs later: the credential id
-the authenticator hands back, its public key, and the signature counter.
-None of it is secret — a public key is public, and the id is an opaque
-handle — so unlike login_codes.py there's nothing here to hash. Losing this
-file means re-enrolling devices, not a breach.
-
-One thing worth knowing before enrolment gets built: a passkey is bound to
-the origin it was created on. Credentials enrolled on
-carlostechsolutions.com will not work on nexfixtech.com, so enrolment should
-wait for the domain move (issue #3) or every device will need doing twice.
+A passkey is bound to the domain it was made on (nexfixtech.com): one
+enrolled anywhere else won't work here, and vice versa.
 """
 
 from __future__ import annotations
@@ -52,8 +46,7 @@ class PasskeyStore:
     def has_credential(self, username: str) -> bool:
         """Whether this admin has at least one passkey on file.
 
-        The only question the sign-in page asks today, and the thing that
-        decides between starting a WebAuthn ceremony and saying
+        Decides between starting a WebAuthn ceremony and saying
         "Not enrolled."
         """
         return bool(self.list_credentials(username))
@@ -70,9 +63,10 @@ class PasskeyStore:
         credential_id: str,
         public_key: str,
         label: str = "",
-    ) -> None:
-        """Enrol a device. Nothing calls this yet — the admin panel's settings
-        screen will, once there's an admin panel."""
+        sign_count: int = 0,
+        transports: list[str] | None = None,
+    ) -> dict:
+        """Enrol a device. Returns the record as stored."""
         username = normalize_username(username)
         with self._lock:
             data = self._read()
@@ -81,23 +75,45 @@ class PasskeyStore:
                 # Re-enrolling the same authenticator replaces rather than
                 # duplicates, or the list grows every time someone retries.
                 creds[:] = [c for c in creds if c["credential_id"] != credential_id]
-            creds.append(
-                {
-                    "credential_id": credential_id,
-                    "public_key": public_key,
-                    "label": label,
-                    "sign_count": 0,
-                    "created_at": time.time(),
-                }
-            )
+            record = {
+                "credential_id": credential_id,
+                "public_key": public_key,
+                "label": label,
+                "sign_count": sign_count,
+                "transports": transports or [],
+                "created_at": time.time(),
+                "last_used_at": None,
+            }
+            creds.append(record)
             self._write(data)
+            return record
+
+    def find(self, username: str, credential_id: str) -> dict | None:
+        """This admin's credential with that id — never another admin's,
+        so a valid signature from one account can't open another."""
+        for cred in self.list_credentials(username):
+            if cred["credential_id"] == credential_id:
+                return cred
+        return None
+
+    def record_use(self, username: str, credential_id: str, sign_count: int) -> None:
+        """After a good sign-in: the new counter (a clone of the key would
+        reuse an old one) and when, for the Settings list."""
+        username = normalize_username(username)
+        with self._lock:
+            data = self._read()
+            for cred in data.get("credentials", {}).get(username, []):
+                if cred["credential_id"] == credential_id:
+                    cred["sign_count"] = sign_count
+                    cred["last_used_at"] = time.time()
+                    self._write(data)
+                    return
 
     def remove_credential(self, username: str, credential_id: str) -> bool:
         """Drop one device. Returns whether anything was removed.
 
-        Needed from the start even though enrolment isn't built: a passkey
-        you can enrol but not revoke is worse than no passkey, because a
-        stolen laptop would be permanent.
+        A passkey you can enrol but not revoke is worse than no passkey,
+        because a stolen laptop would be permanent.
         """
         username = normalize_username(username)
         with self._lock:

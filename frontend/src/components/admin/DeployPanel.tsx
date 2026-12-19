@@ -1,16 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getDeployStatus, startDeploy, ApiError, type DeployStatus } from "../../lib/api";
+import { getDeployStatus, startDeploy, ApiError, type DeployMode, type DeployStatus } from "../../lib/api";
 import { PillButton, ErrorNote } from "./ui";
 
-// The Deploy button: runs deploy/deploy.sh, the same script add_item.py and
-// sold_item.py offer to run when they finish. Nothing the panel changes
-// reaches the shop until this runs — the catalog is built into both the
-// frontend bundle and the API image — so the panel says so plainly and
-// keeps this button close to every change.
+// The Deploy button: runs deploy/deploy.sh. Nothing the panel changes
+// reaches the shop until this runs — the catalog is built into the site
+// and loaded by the API at boot — so the panel says so plainly and keeps
+// this button close to every change.
+//
+// Two kinds. By every change, "listings": rebuild the site and reload the
+// catalog (deploy.sh --listings), seconds. On the Settings tab, "full":
+// tests, site and API image, for when the code itself changed.
 
 const POLL_MS = 2000;
 
-export function DeployPanel({ compact = false }: { compact?: boolean }) {
+const COPY: Record<DeployMode, { button: string; blurb: string; confirm: string }> = {
+  listings: {
+    button: "Deploy",
+    blurb: "Publishes your listings and photos — rebuilds the shop and reloads its catalog. Takes a few seconds.",
+    confirm: "Publish your listing changes now? The shop rebuilds and its catalog reloads — a few seconds.",
+  },
+  full: {
+    button: "Full deploy",
+    blurb: "Everything, code included: runs the tests, rebuilds the shop and the API, and restarts them. About a minute.",
+    confirm: "Run a full deploy? This runs the tests, rebuilds the site and the API, and restarts them. If the tests fail, nothing changes on the live site.",
+  },
+};
+
+export function DeployPanel({
+  compact = false,
+  mode = "listings",
+}: {
+  compact?: boolean;
+  mode?: DeployMode;
+}) {
+  const copy = COPY[mode];
   const [status, setStatus] = useState<DeployStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +70,7 @@ export function DeployPanel({ compact = false }: { compact?: boolean }) {
     setConfirming(false);
     setError(null);
     try {
-      await startDeploy();
+      await startDeploy(mode);
       await refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't start the deploy.");
@@ -75,12 +98,7 @@ export function DeployPanel({ compact = false }: { compact?: boolean }) {
                 ? "You have changes that aren't live yet."
                 : "Everything you've changed here is live."}
           </p>
-          {!compact && !running && (
-            <p className="mt-0.5 text-sm text-muted">
-              Runs deploy.sh — tests, rebuild, restart. A few minutes; the shop may blink
-              briefly.
-            </p>
-          )}
+          {!compact && !running && <p className="mt-0.5 text-sm text-muted">{copy.blurb}</p>}
         </div>
 
         {status.available ? (
@@ -90,7 +108,7 @@ export function DeployPanel({ compact = false }: { compact?: boolean }) {
             onClick={() => setConfirming(true)}
             className="shrink-0"
           >
-            {running ? "Deploying…" : "Deploy"}
+            {running ? "Deploying…" : copy.button}
           </PillButton>
         ) : (
           <p className="text-sm text-muted">
@@ -101,10 +119,7 @@ export function DeployPanel({ compact = false }: { compact?: boolean }) {
 
       {confirming && (
         <div className="mt-4 rounded-xl border border-hairline bg-surface p-4">
-          <p className="text-sm text-ink">
-            Deploy now? This runs the tests, rebuilds the site and restarts it. If the tests
-            fail, nothing changes on the live site.
-          </p>
+          <p className="text-sm text-ink">{copy.confirm}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <PillButton tone="orange" onClick={() => void go()}>
               Yes, deploy
@@ -130,7 +145,8 @@ export function DeployPanel({ compact = false }: { compact?: boolean }) {
                 : "text-muted"
           }`}
         >
-          {status.status === "succeeded" && "Last deploy succeeded."}
+          {status.status === "succeeded" &&
+            (status.mode === "full" ? "Last deploy (full) succeeded." : "Last deploy succeeded.")}
           {status.status === "failed" &&
             `Last deploy failed (exit ${status.exitCode}). Nothing changed on the live site.`}
           {status.status === "unknown" &&

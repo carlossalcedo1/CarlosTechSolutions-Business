@@ -54,8 +54,9 @@ export function NewCodePage() {
   >(null);
 
   const title = useMemo(
-    () => [brand, model, storage].map((s) => s.trim()).filter(Boolean).join(" "),
-    [brand, model, storage],
+    // Same rule as build_name(): no category on a code, so Brand Model.
+    () => [brand, model].map((s) => s.trim()).filter(Boolean).join(" "),
+    [brand, model],
   );
 
   function submit(e: FormEvent) {
@@ -174,7 +175,6 @@ export function NewCodePage() {
       </Link>
       <AdminPageHeader
         title="Generate Code"
-        description="Same as gen_code.py. A private listing only someone with the code can open — for a sale arranged elsewhere."
       />
 
       <form onSubmit={submit} className="mt-6 space-y-5">
@@ -188,7 +188,7 @@ export function NewCodePage() {
               required
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="iPhone 13"
+              placeholder="iPhone 13 (Mint)"
               className={inputClass}
             />
           </Field>
@@ -268,7 +268,7 @@ export function NewCodePage() {
             required
             value={specLine}
             onChange={(e) => setSpecLine(e.target.value)}
-            placeholder="128GB · Unlocked"
+            placeholder="Storage - Unlocked - Health"
             className={inputClass}
           />
         </Field>

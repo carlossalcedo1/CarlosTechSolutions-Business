@@ -68,6 +68,13 @@ services:
     # listing editor (ctsb-admin.service), which runs as carlos on the host.
     user: "1000:1000"
     volumes:
+      # The catalog, live from the checkout, so a listings-only deploy
+      # (deploy.sh --listings, the panel's Deploy button) is a restart
+      # rather than an image rebuild. The whole folder, not the one file:
+      # the panel replaces items.json by rename, and a single-file mount
+      # would stay pinned to the old copy. Read-only — the container never
+      # edits inventory (see _require_repo).
+      - ../scripts:/app/scripts:ro
       # Everything runtime: sold state, orders, sessions, codes, packages.
       # A bind mount of the repo's backend/data (gitignored) rather than a
       # named volume, because the listing editor — the same app run on the

@@ -14,12 +14,10 @@ import { useAdminInventory } from "./useAdminInventory";
 const COPY = {
   edit: {
     title: "Edit Listing",
-    description: "Tap the listing you want to change.",
     empty: "There's nothing in the catalog to edit yet.",
   },
   delete: {
     title: "Mark listing as sold",
-    description: "Tap the listing that sold. It moves to your sold log rather than being erased.",
     empty: "Nothing is for sale right now, so there's nothing to mark sold.",
   },
 } as const;
@@ -60,7 +58,7 @@ export function PickListingPage({ mode }: { mode: "edit" | "delete" }) {
   return (
     <div>
       <BackToList />
-      <AdminPageHeader title={copy.title} description={copy.description} />
+      <AdminPageHeader title={copy.title} />
       <div className="mt-4">
         <ErrorNote error={error} />
       </div>
@@ -120,12 +118,21 @@ export function PickListingPage({ mode }: { mode: "edit" | "delete" }) {
           ) : (
             <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {items.map((item) => (
-                <ProductCard
-                  key={item.id}
-                  item={item}
-                  sold={item.remaining === 0}
-                  onSelect={() => navigate(`/admin/list/${mode}/${item.id}`)}
-                />
+                <div key={item.id}>
+                  <ProductCard
+                    item={item}
+                    sold={item.remaining === 0}
+                    onSelect={() => navigate(`/admin/list/${mode}/${item.id}`)}
+                  />
+                  {/* Still for sale. "of N" when some sold online: the
+                      catalog's quantity (what the edit form shows) is N. */}
+                  <p className="mt-1.5 text-sm text-ink">
+                    Quantity: <span className="font-medium tabular-nums">{item.remaining}</span>
+                    {item.remaining !== item.quantity && (
+                      <span className="text-muted"> of {item.quantity}</span>
+                    )}
+                  </p>
+                </div>
               ))}
             </div>
           )}

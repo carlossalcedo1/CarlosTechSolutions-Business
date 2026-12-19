@@ -12,6 +12,12 @@
  */
 
 import type { CodeLookup, Item, Category } from "../types";
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/browser";
 
 export class ApiError extends Error {}
 
@@ -124,22 +130,6 @@ export function submitContact(payload: ContactPayload) {
   return post<{ ok: boolean }>("/contact", payload);
 }
 
-export interface TradeInPayload {
-  name: string;
-  email: string;
-  phone?: string;
-  imei: string;
-  condition: string;
-  unlock_status: string;
-  carrier?: string;
-  battery_health?: string;
-  notes?: string;
-}
-
-export function submitTradeIn(payload: TradeInPayload) {
-  return post<{ ok: boolean }>("/trade-in", payload);
-}
-
 /** Send Request on the Services page — pushed to the admin's phone. */
 export interface ServiceRequestPayload {
   service: "unlock" | "repair" | "sell" | "contact" | "tutoring";
@@ -193,24 +183,44 @@ export function verifyAdminLoginCode(username: string, code: string) {
   return post<{ ok: boolean }>("/admin/verify", { username, code });
 }
 
-/**
- * Start a passkey sign-in.
- *
- *   POST /api/admin/passkey/begin   { "username": "cmsal06" }
- *     400  "Not enrolled."   no passkey on file for that name — which is
- *                            also the answer for a name that isn't an admin
- *                            at all, since this route has no reason to tell
- *                            those apart
- *     501  enrolled, but the WebAuthn ceremony isn't written yet
- *     429  rate limited
- *
- * Nothing can enrol a passkey yet — that's a button in the admin panel's
- * settings screen — so in practice this always refuses today. That refusal
- * is real rather than a stub: with no credential on file you genuinely
- * cannot sign in this way, and the button has to say so.
- */
+// --- Passkeys ------------------------------------------------------------------
+//
+// The ceremonies run in lib/passkeys.ts; these are the server's halves.
+// Options and credentials are WebAuthn's JSON shapes, passed through as-is.
+
+/** Sign-in step one. 400 "Not enrolled." for no passkey on file — also the
+ *  answer for a name that isn't an admin, on purpose. */
 export function beginPasskeySignIn(username: string) {
-  return post<{ ok: boolean }>("/admin/passkey/begin", { username });
+  return post<PublicKeyCredentialRequestOptionsJSON>("/admin/passkey/begin", { username });
+}
+
+/** Sign-in step two: the signed challenge, for a session cookie. */
+export function finishPasskeySignIn(username: string, credential: AuthenticationResponseJSON) {
+  return post<{ ok: boolean }>("/admin/passkey/finish", { username, credential });
+}
+
+export type Passkey = {
+  id: string;
+  label: string;
+  /** Unix seconds. */
+  createdAt: number | null;
+  lastUsedAt: number | null;
+};
+
+export function listPasskeys() {
+  return send<{ passkeys: Passkey[] }>("/admin/passkeys");
+}
+
+export function beginPasskeyRegistration() {
+  return post<PublicKeyCredentialCreationOptionsJSON>("/admin/passkeys/register/begin", {});
+}
+
+export function finishPasskeyRegistration(credential: RegistrationResponseJSON, label: string) {
+  return post<Passkey>("/admin/passkeys/register/finish", { credential, label });
+}
+
+export function removePasskey(id: string) {
+  return send<{ ok: boolean }>(`/admin/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /** Who's signed in on this browser, if anyone. 200 with a null user when
@@ -276,6 +286,8 @@ export function markListingSold(id: string, units?: number) {
 }
 
 export type DeployStatus = {
+  /** Which kind the last (or running) deploy was; missing on older ones. */
+  mode?: DeployMode;
   status: "idle" | "running" | "succeeded" | "failed" | "unknown";
   startedAt?: number;
   finishedAt?: number;
@@ -290,8 +302,17 @@ export function getDeployStatus() {
   return send<DeployStatus>("/admin/deploy");
 }
 
-export function startDeploy() {
-  return send<DeployStatus>("/admin/deploy", { method: "POST" });
+/** "listings": rebuild the site and reload the catalog, seconds — the
+ *  Deploy button by every change. "full": tests, site and API image —
+ *  the Settings tab's button, for code changes. */
+export type DeployMode = "listings" | "full";
+
+export function startDeploy(mode: DeployMode) {
+  return send<DeployStatus>("/admin/deploy", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ mode }),
+  });
 }
 
 // --- Admin orders --------------------------------------------------------------

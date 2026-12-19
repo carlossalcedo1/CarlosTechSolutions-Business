@@ -1,11 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import {
-  requestAdminLoginCode,
-  verifyAdminLoginCode,
-  beginPasskeySignIn,
-  ApiError,
-} from "../lib/api";
+import { requestAdminLoginCode, verifyAdminLoginCode, ApiError } from "../lib/api";
+import { signInWithPasskey as passkeySignIn } from "../lib/passkeys";
 import { PersonMark } from "../components/PersonMark";
 import { useAdminSession } from "../lib/useAdminSession";
 import { CODE_LENGTH } from "../lib/adminLogin";
@@ -82,11 +78,9 @@ export function AdminLoginPage() {
     setError(null);
     setBusy(true);
     try {
-      await beginPasskeySignIn(username.trim());
-      // Not reachable yet: nothing can enrol a passkey, so the server
-      // always refuses above. When enrolment lands, the WebAuthn ceremony
-      // goes here — navigator.credentials.get() with the challenge the
-      // route returns — and then the same landing as the code path.
+      // Challenge, Face ID / Touch ID, verify — then the same landing as
+      // the code path. Enrol a device from Settings first.
+      await passkeySignIn(username.trim());
       await refresh();
       navigate(target, { replace: true });
     } catch (err) {

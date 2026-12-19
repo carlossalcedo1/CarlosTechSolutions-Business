@@ -34,6 +34,7 @@ from .inventory import (
     STANDARD_DESCRIPTION,
     apply_sale,
     build_name,
+    build_slug_source,
     load_sold_items,
     make_sold_record,
     open_pillow,
@@ -186,11 +187,11 @@ def create_item(
         raise HTTPException(400, str(exc)) from None
 
     brand, model, storage = brand.strip(), model.strip(), storage.strip()
-    name = build_name(brand, model, storage)
+    name = build_name(brand, model, storage, category)
 
     with _catalog_lock:
         items = load_catalog(settings.catalog_path)
-        item_id = _unique_id(slugify(name), {i.id for i in items})
+        item_id = _unique_id(slugify(build_slug_source(brand, model, storage)), {i.id for i in items})
 
         # Validate every field before touching the disk. The CLI converts
         # photos first and validates after, which leaves an orphaned photo
@@ -340,7 +341,7 @@ def update_item(
             brand=brand,
             model=model,
             storage=storage,
-            name=build_name(brand, model, storage),
+            name=build_name(brand, model, storage, category),
             condition=condition,
             inventoryId=inventoryId.strip(),
             priceCents=price_cents,
@@ -488,11 +489,13 @@ def edit_item(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
 
-        # The title is always Brand Model Storage (see build_name), so it
+        # The title is derived (see build_name), so it
         # follows those three. The id deliberately doesn't: it's the URL,
         # and changing it would break every link already shared to it.
-        if body.field in ("brand", "model", "storage"):
-            data["name"] = build_name(data["brand"], data["model"], data["storage"])
+        if body.field in ("brand", "model", "storage", "category"):
+            data["name"] = build_name(
+                data["brand"], data["model"], data["storage"], data["category"]
+            )
 
         try:
             after = Item.model_validate(data)
@@ -664,8 +667,15 @@ def deploy_status(settings: Settings = Depends(get_settings)):
     }
 
 
+class DeployRequest(BaseModel):
+    # "listings": the panel's Deploy button — rebuild the site and reload
+    # the API's catalog (deploy.sh --listings). "full": the Settings tab's
+    # button — tests, site, API image, everything (plain deploy.sh).
+    mode: Literal["listings", "full"] = "listings"
+
+
 @router.post("/deploy", status_code=202)
-def start_deploy(settings: Settings = Depends(get_settings)):
+def start_deploy(body: DeployRequest | None = None, settings: Settings = Depends(get_settings)):
     """Run deploy/deploy.sh — the same script the CLIs run after adding or
     selling, and for the same reason: the catalog is baked into both the
     frontend build and the API image, so nothing changes on the live site
@@ -677,6 +687,7 @@ def start_deploy(settings: Settings = Depends(get_settings)):
     first. The panel polls GET /api/admin/deploy for progress.
     """
     global _deploy_proc
+    mode = (body or DeployRequest()).mode
     if not settings.deploy_script.exists():
         raise HTTPException(
             503,
@@ -695,7 +706,7 @@ def start_deploy(settings: Settings = Depends(get_settings)):
         # start_new_session: the deploy recreates the API's own container on
         # the NUC, so it must not die with the process that started it.
         _deploy_proc = subprocess.Popen(
-            [str(settings.deploy_script)],
+            [str(settings.deploy_script), *(["--listings"] if mode == "listings" else [])],
             cwd=repo_root,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -706,6 +717,7 @@ def start_deploy(settings: Settings = Depends(get_settings)):
 
         state = {
             "status": "running",
+            "mode": mode,
             "pid": _deploy_proc.pid,
             "startedAt": time.time(),
             "lastSuccessAt": state.get("lastSuccessAt"),

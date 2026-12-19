@@ -199,7 +199,6 @@ export function AdminPackagesPage() {
     <div>
       <AdminPageHeader
         title="Packages"
-        description="Packages on their way to you. You'll get a push when one is delivered. Customer orders are tracked on the Orders tab."
       />
 
       {data && !data.configured && (

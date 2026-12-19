@@ -43,10 +43,9 @@ All outbound mail goes through one function (`backend/app/mailer.py`) backed
 by [Resend](https://resend.com). It's used for:
 - The Stripe buyer confirmation and sale alert emails above
 - The **Contact** page form (`POST /api/contact`)
-- The **Sell your device** trade-in form (`POST /api/trade-in`)
 - Newsletter signups (`POST /api/subscribe`)
 
-Contact and trade-in submissions are forwarded to the shop's notification
+Contact submissions are forwarded to the shop's notification
 inbox with `reply_to` set to the customer's email, so replying from the
 inbox goes straight back to them. If no Resend API key is configured, emails
 are logged instead of sent, so the rest of the app still runs locally.

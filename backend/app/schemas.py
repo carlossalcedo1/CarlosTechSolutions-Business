@@ -42,6 +42,21 @@ class AdminPasskeyRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
 
 
+class AdminPasskeyFinishRequest(BaseModel):
+    """The browser's signed answer to /passkey/begin's challenge, as
+    @simplewebauthn/browser's startAuthentication returns it."""
+
+    username: str = Field(min_length=1, max_length=64)
+    credential: dict
+
+
+class PasskeyRegisterRequest(BaseModel):
+    """A new device's credential, from startRegistration, and its name."""
+
+    credential: dict
+    label: str = Field(default="", max_length=60)
+
+
 class AdminVerifyRequest(BaseModel):
     """Step two: the code that was pushed. Length is pinned to the 6 digits
     login_codes.py generates, so a wrong-shaped guess is rejected by
@@ -152,22 +167,6 @@ class ContactRequest(_Honeypot):
         if not self.email and not self.phone:
             raise ValueError("Provide an email or phone number so we can reach back to you.")
         return self
-
-
-class TradeInRequest(_Honeypot):
-    # Apple-only for now (see SellDevicePage.tsx), so IMEI alone identifies
-    # the device — no separate make/model field.
-    name: str = Field(min_length=1, max_length=200)
-    email: EmailStr
-    phone: str = ""
-    imei: str = Field(min_length=1, max_length=32)
-    condition: str = Field(min_length=1, max_length=50)
-    unlock_status: str = Field(min_length=1, max_length=50)
-    # Only meaningful when unlock_status is the carrier-locked option — see
-    # SellDevicePage.tsx, which only shows this field in that case.
-    carrier: str = Field(default="", max_length=50)
-    battery_health: str = Field(default="", max_length=20)
-    notes: str = Field(default="", max_length=5000)
 
 
 class SubscribeRequest(_Honeypot):

@@ -84,16 +84,6 @@ class TestFormEndpoints:
         "path,body",
         [
             ("/api/contact", CONTACT),
-            (
-                "/api/trade-in",
-                {
-                    "name": "Dana",
-                    "email": "dana@example.com",
-                    "imei": "356789104321987",
-                    "condition": "Good",
-                    "unlock_status": "Unlocked",
-                },
-            ),
             ("/api/subscribe", {"email": "dana@example.com"}),
         ],
     )
@@ -104,17 +94,6 @@ class TestFormEndpoints:
         "path,body",
         [
             ("/api/contact", {**CONTACT, "website": "http://spam.example"}),
-            (
-                "/api/trade-in",
-                {
-                    "name": "Dana",
-                    "email": "dana@example.com",
-                    "imei": "356789104321987",
-                    "condition": "Good",
-                    "unlock_status": "Unlocked",
-                    "website": "http://spam.example",
-                },
-            ),
             ("/api/subscribe", {"email": "dana@example.com", "website": "http://spam.example"}),
         ],
     )

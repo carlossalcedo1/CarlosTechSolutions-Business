@@ -20,7 +20,6 @@ const PAGES = [
   "/shop",
   "/services",
   "/tutoring",
-  "/sell",
   "/about",
   "/contact",
   "/help",

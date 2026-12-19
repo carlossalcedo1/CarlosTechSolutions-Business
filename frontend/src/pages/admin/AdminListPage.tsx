@@ -60,7 +60,6 @@ export function AdminListPage() {
     <div>
       <AdminPageHeader
         title="List"
-        description="What's listed, and the three things you can do about it. Changes save to the catalog straight away and reach the shop when you deploy."
       />
 
       <div className="mt-4">

@@ -300,10 +300,19 @@ def test_malformed_allowlist_refuses_logins(client, monkeypatch, settings):
 
 # --- passkeys ---------------------------------------------------------------
 #
-# Nothing enrols one yet, so every path here currently ends in "Not
-# enrolled." That isn't a placeholder — with no credential on file it is the
-# true answer, and these tests pin it so the day enrolment lands the refusal
-# has to stop happening for the right reason.
+# The device's signature can't be produced in a test — that's Face ID on a
+# phone — so the library's verify functions are stood in for where noted.
+# Everything around them is real: challenges, single use, whose credential
+# it is, the allowlist, the session at the end.
+
+
+@pytest.fixture(autouse=True)
+def _fresh_challenges():
+    from backend.app import passkey_auth
+
+    passkey_auth.challenges._items.clear()
+    yield
+    passkey_auth.challenges._items.clear()
 
 
 def test_passkey_is_not_enrolled_for_an_admin_with_no_device(client):
@@ -329,17 +338,178 @@ def test_passkey_begin_is_rate_limited(client):
     assert res.status_code == 429
 
 
-def test_an_enrolled_admin_gets_past_the_not_enrolled_check(client, settings):
-    # The one test that exercises the other branch. 501 because the WebAuthn
-    # ceremony isn't written — but it proves the store lookup works and that
-    # "Not enrolled." is driven by real data, not hardcoded.
+CRED_ID = "Y3JlZC0x"  # base64url, as a real credential id is
+
+
+def enrol(settings, username="cmsal06", cred_id=CRED_ID):
     from backend.app.passkeys import PasskeyStore
 
     PasskeyStore(settings.passkeys_path).add_credential(
-        "cmsal06", credential_id="cred-1", public_key="pk-1", label="Test device"
+        username, credential_id=cred_id, public_key="cHVibGljLWtleQ", label="Test device"
     )
+
+
+@pytest.fixture
+def device_says_yes(monkeypatch):
+    """Stands in for a valid signature from the enrolled device."""
+    from types import SimpleNamespace
+
+    from backend.app import passkey_auth
+
+    calls = []
+
+    def verify(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(new_sign_count=7)
+
+    monkeypatch.setattr(passkey_auth, "verify_authentication_response", verify)
+    return calls
+
+
+def test_an_enrolled_admin_gets_a_challenge_for_their_devices(client, settings):
+    enrol(settings)
     res = client.post("/api/admin/passkey/begin", json={"username": "cmsal06"})
-    assert res.status_code == 501
+    assert res.status_code == 200
+    options = res.json()
+    assert options["challenge"]
+    assert [c["id"] for c in options["allowCredentials"]] == [CRED_ID]
+    assert options["userVerification"] == "required"
+
+
+def test_passkey_sign_in_makes_a_session(client, settings, passkey_store, device_says_yes):
+    enrol(settings)
+    client.post("/api/admin/passkey/begin", json={"username": "cmsal06"})
+    res = client.post(
+        "/api/admin/passkey/finish", json={"username": "cmsal06", "credential": {"id": CRED_ID}}
+    )
+    assert res.status_code == 200
+    assert client.get("/api/admin/me").json()["user"] == {"username": "cmsal06"}
+    # Checked against this site and the stored key, and the counter moves on.
+    # (SITE_URL is http://localhost:5173 in tests.)
+    assert device_says_yes[0]["expected_rp_id"] == "localhost"
+    assert device_says_yes[0]["expected_origin"] == ["http://localhost:5173"]
+    cred = passkey_store.find("cmsal06", CRED_ID)
+    assert cred["sign_count"] == 7 and cred["last_used_at"]
+
+
+def test_a_challenge_is_good_for_one_try(client, settings, device_says_yes):
+    enrol(settings)
+    client.post("/api/admin/passkey/begin", json={"username": "cmsal06"})
+    body = {"username": "cmsal06", "credential": {"id": CRED_ID}}
+    assert client.post("/api/admin/passkey/finish", json=body).status_code == 200
+    client.cookies.clear()
+    assert client.post("/api/admin/passkey/finish", json=body).status_code == 400
+
+
+def test_finish_without_begin_fails(client, settings, device_says_yes):
+    enrol(settings)
+    res = client.post(
+        "/api/admin/passkey/finish", json={"username": "cmsal06", "credential": {"id": CRED_ID}}
+    )
+    assert res.status_code == 400
+    assert device_says_yes == []
+
+
+def test_another_admins_passkey_cant_open_this_account(client, settings, device_says_yes):
+    settings.admin_usernames = "cmsal06,sam"
+    enrol(settings, "cmsal06")
+    enrol(settings, "sam", cred_id="c2Ft")
+    client.post("/api/admin/passkey/begin", json={"username": "cmsal06"})
+    res = client.post(
+        "/api/admin/passkey/finish", json={"username": "cmsal06", "credential": {"id": "c2Ft"}}
+    )
+    assert res.status_code == 400
+    assert client.get("/api/admin/me").json()["user"] is None
+
+
+def test_a_bad_signature_is_refused(client, settings, monkeypatch):
+    from backend.app import passkey_auth
+
+    def verify(**kwargs):
+        raise ValueError("bad signature")
+
+    monkeypatch.setattr(passkey_auth, "verify_authentication_response", verify)
+    enrol(settings)
+    client.post("/api/admin/passkey/begin", json={"username": "cmsal06"})
+    res = client.post(
+        "/api/admin/passkey/finish", json={"username": "cmsal06", "credential": {"id": CRED_ID}}
+    )
+    assert res.status_code == 400
+    assert "confirmation code" in res.json()["detail"]
+    assert client.get("/api/admin/me").json()["user"] is None
+
+
+def test_removed_from_the_allowlist_means_no_passkey_sign_in(client, settings, device_says_yes):
+    enrol(settings)
+    client.post("/api/admin/passkey/begin", json={"username": "cmsal06"})
+    settings.admin_usernames = "someone-else"
+    res = client.post(
+        "/api/admin/passkey/finish", json={"username": "cmsal06", "credential": {"id": CRED_ID}}
+    )
+    assert res.status_code == 400
+
+
+# --- passkeys: enrolling from Settings --------------------------------------
+
+
+@pytest.fixture
+def signed_in(client, session_store):
+    from backend.app.sessions import COOKIE_NAME
+
+    client.cookies.set(COOKIE_NAME, session_store.create("cmsal06"))
+    return client
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("get", "/api/admin/passkeys"),
+        ("post", "/api/admin/passkeys/register/begin"),
+        ("post", "/api/admin/passkeys/register/finish"),
+        ("delete", "/api/admin/passkeys/x"),
+    ],
+)
+def test_managing_passkeys_needs_a_session(client, method, path):
+    assert getattr(client, method)(path).status_code == 401
+
+
+def test_enrol_list_and_remove_a_passkey(signed_in, passkey_store, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.app import passkey_auth
+
+    monkeypatch.setattr(
+        passkey_auth,
+        "verify_registration_response",
+        lambda **kw: SimpleNamespace(
+            credential_id=b"new-device", credential_public_key=b"pk", sign_count=0
+        ),
+    )
+    options = signed_in.post("/api/admin/passkeys/register/begin").json()
+    assert options["rp"]["name"] == "NexFix Admin"
+    assert options["authenticatorSelection"]["userVerification"] == "required"
+
+    res = signed_in.post(
+        "/api/admin/passkeys/register/finish",
+        json={"credential": {"response": {"transports": ["internal"]}}, "label": "iPhone"},
+    )
+    assert res.status_code == 200
+    created = res.json()
+    assert created["label"] == "iPhone"
+    assert "public_key" not in created  # never sent back out
+
+    listed = signed_in.get("/api/admin/passkeys").json()["passkeys"]
+    assert [p["label"] for p in listed] == ["iPhone"]
+    assert passkey_store.list_credentials("cmsal06")[0]["transports"] == ["internal"]
+
+    assert signed_in.delete(f"/api/admin/passkeys/{created['id']}").status_code == 200
+    assert signed_in.get("/api/admin/passkeys").json()["passkeys"] == []
+    assert signed_in.delete(f"/api/admin/passkeys/{created['id']}").status_code == 404
+
+
+def test_enrol_finish_without_begin_fails(signed_in):
+    res = signed_in.post("/api/admin/passkeys/register/finish", json={"credential": {}})
+    assert res.status_code == 400
 
 
 # --- the passkey store ------------------------------------------------------

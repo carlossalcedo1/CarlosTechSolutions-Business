@@ -58,12 +58,14 @@ export function AdminPageHeader({
   description,
 }: {
   title: string;
-  description: string;
+  /** Only for what's specific to this screen (which listing, what just
+   *  happened) — pages don't carry a standing explanation of themselves. */
+  description?: string;
 }) {
   return (
     <div className="border-b border-hairline pb-5">
       <h1 className="text-2xl font-semibold text-ink">{title}</h1>
-      <p className="mt-1.5 max-w-2xl text-sm text-muted">{description}</p>
+      {description && <p className="mt-1.5 max-w-2xl text-sm text-muted">{description}</p>}
     </div>
   );
 }

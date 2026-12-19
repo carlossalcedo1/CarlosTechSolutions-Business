@@ -115,7 +115,6 @@ export function AdminCodesPage() {
     <div>
       <AdminPageHeader
         title="Codes"
-        description="Private listings reachable only by a short code, for sales arranged elsewhere. Live the moment they're made — no deploy."
       />
 
       <div className="mt-6">

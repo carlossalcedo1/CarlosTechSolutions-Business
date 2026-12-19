@@ -73,7 +73,8 @@ def test_create_builds_what_gen_code_builds(admin):
     assert body["status"] == "active" and body["active"] is True
 
     item = body["item"]
-    assert item["name"] == "Apple iPhone 12 64GB"
+    # Brand Model: storage goes in the spec line (see build_name).
+    assert item["name"] == "Apple iPhone 12"
     assert item["priceCents"] == 19900
     # Random, and unrelated to the code — see CodeStore.create.
     assert item["id"].startswith("code-") and code not in item["id"]

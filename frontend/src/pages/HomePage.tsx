@@ -1,8 +1,6 @@
 import { Link } from "react-router-dom";
 import {
   CATEGORIES,
-  CONTACT_PHONE,
-  CONTACT_PHONE_E164,
   EBAY_PROFILE_URL,
   FACEBOOK_MARKETPLACE_URL,
 } from "../lib/constants";
@@ -35,7 +33,7 @@ const PROMISES = [
 const SERVICE_LINKS = [
   { label: "Device unlocking", to: "/services" },
   { label: "Repairs", to: "/services" },
-  { label: "Sell or trade in", to: "/sell" },
+  { label: "Sell or trade in", to: "/services?service=sell" },
   { label: "All services", to: "/services" },
 ];
 
@@ -66,10 +64,8 @@ export function HomePage() {
               actually move anything) plus the h1's mt-8/mt-12 below give a
               controlled 1:2 split of the header-to-headline gap: roughly a
               third above this callout, two-thirds between it and the h1. */}
-          {/* Both pills on one row. The contact one used to be a tel: anchor
-              nested inside an outer anchor, which isn't legal HTML — browsers
-              split it into two sibling links, so the outer pill and the number
-              went to different places. It's a single <a> now. */}
+          {/* Both pills on one row: the projects callout, and the rename
+              announcement, which leads into Services. */}
           <div className="flex flex-wrap items-center justify-center gap-2">
             <a
               href="#projects"
@@ -79,23 +75,16 @@ export function HomePage() {
               <span aria-hidden>&rarr;</span>
             </a>
 
-            <a
-              href={`sms:${CONTACT_PHONE_E164}`}
-              className="group inline-flex flex-wrap items-center justify-center rounded-full border border-brand-bright bg-white px-4 py-1.5 text-xs text-brand transition hover:border-brand hover:bg-brand/5 sm:flex-nowrap"
+            <Link
+              to="/services"
+              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-brand-bright bg-white px-4 py-1.5 text-center text-xs text-brand transition hover:border-brand hover:bg-brand/5"
             >
-              <span className="font-bold">Contact me directly for latest offerings</span>
-              {/* The number unfurls on hover. Its left padding lives inside the
-                  clipped box rather than as a flex gap, so there's no ghost
-                  space sitting there while it's collapsed.
-                  The clipping is sm-and-up only. Phones have no hover, so the
-                  number has to be visible there anyway — and leaving
-                  overflow-hidden on at that width cropped it to "(305) 763-25"
-                  once the label wrapped and ate the room. Below sm the pill
-                  wraps instead and the number sits on its own line. */}
-              <span className="pl-1.5 font-medium whitespace-nowrap transition-all duration-300 sm:max-w-0 sm:overflow-hidden sm:pl-0 sm:group-hover:max-w-[11rem] sm:group-hover:pl-1.5">
-                {CONTACT_PHONE}
+              <span>
+                <span className="font-bold">CarlosTechSolutions is now NexFix!</span> Explore the new
+                website.
               </span>
-            </a>
+              <span aria-hidden>&rarr;</span>
+            </Link>
           </div>
 
           <h1 className="mt-8 text-[clamp(2rem,6.5vw,4.25rem)] leading-[1.02] font-extrabold tracking-tight text-ink sm:mt-12">
@@ -319,7 +308,7 @@ export function HomePage() {
             payment goes out once we&apos;ve checked the device over.
           </p>
           <Link
-            to="/sell"
+            to="/services?service=sell"
             className="mt-8 inline-block rounded-full bg-ink px-7 py-3 text-[15px] font-medium text-white hover:opacity-90"
           >
             Get a quote

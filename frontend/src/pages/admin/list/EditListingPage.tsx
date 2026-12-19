@@ -49,7 +49,6 @@ export function EditListingPage() {
         <BackToList />
         <AdminPageHeader
           title="Saved"
-          description="Saved to the catalog. It reaches the shop when you deploy."
         />
         <div className="mt-6 max-w-xs">
           <ProductCard item={saved} sold={saved.remaining === 0} />
@@ -129,7 +128,6 @@ function EditForm({ item, onSaved }: { item: AdminItem; onSaved: (after: AdminIt
       </Link>
       <AdminPageHeader
         title="Edit Listing"
-        description="Change anything below, then save. The link to the listing stays the same."
       />
 
       <form onSubmit={submit} className="mt-6 space-y-5">

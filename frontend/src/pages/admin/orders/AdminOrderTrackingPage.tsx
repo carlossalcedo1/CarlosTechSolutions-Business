@@ -59,7 +59,6 @@ export function AdminOrderTrackingPage() {
       </Link>
       <AdminPageHeader
         title="Add tracking"
-        description="Saving a tracking number marks the order shipped and emails the buyer the tracking link."
       />
 
       <div className="mt-4">

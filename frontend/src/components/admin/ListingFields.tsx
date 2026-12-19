@@ -58,9 +58,12 @@ export function appendListing(values: ListingValues, form: FormData) {
   }
 }
 
-/** Same rule as build_name() in backend/app/inventory.py. */
+/** Same rule as build_name() in backend/app/inventory.py: Brand Model,
+ *  with storage only for computers — everywhere else it goes in the spec
+ *  line instead. */
 export function listingTitle(v: ListingValues) {
-  return [v.brand, v.model, v.storage].map((s) => s.trim()).filter(Boolean).join(" ");
+  const parts = v.category === "Computers" ? [v.brand, v.model, v.storage] : [v.brand, v.model];
+  return parts.map((s) => s.trim()).filter(Boolean).join(" ");
 }
 
 export function ListingFields({
@@ -107,7 +110,7 @@ export function ListingFields({
             required
             value={values.model}
             onChange={(e) => set("model")(e.target.value)}
-            placeholder="iPhone 13"
+            placeholder="iPhone 13 (Mint)"
             className={inputClass}
           />
         </Field>
@@ -183,13 +186,21 @@ export function ListingFields({
         </Field>
       </div>
 
-      <Field label="Short spec line" htmlFor="specLine" hint="The grey line under the name on shop cards.">
+      <Field
+        label="Short spec line"
+        htmlFor="specLine"
+        hint={
+          values.category === "Computers"
+            ? "The grey line under the name on shop cards."
+            : "The grey line under the name on shop cards. Storage goes here, not in the title."
+        }
+      >
         <input
           id="specLine"
           required
           value={values.specLine}
           onChange={(e) => set("specLine")(e.target.value)}
-          placeholder="128GB · Unlocked"
+          placeholder="Storage - Unlocked - Health"
           className={inputClass}
         />
       </Field>

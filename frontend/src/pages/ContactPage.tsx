@@ -12,6 +12,9 @@ import { SendRequestDialog } from "../components/SendRequestDialog";
 // open the window straight away with the message written, since the reason
 // for coming is already known — and closing it goes back to that listing
 // rather than leaving the visitor on a Contact page they never asked for.
+//
+// ?message=1 (the footer's email links) opens the window blank, as if the
+// Contact Us button had been tapped.
 
 const MESSAGE_LIMIT = 480;
 
@@ -27,7 +30,7 @@ export function ContactPage() {
   const item = searchParams.get("item");
   const intent = searchParams.get("intent");
 
-  const [open, setOpen] = useState(!!item);
+  const [open, setOpen] = useState(!!item || searchParams.get("message") === "1");
   const [requesting, setRequesting] = useState(false);
   const [message, setMessage] = useState(() => prefill(item, intent));
 

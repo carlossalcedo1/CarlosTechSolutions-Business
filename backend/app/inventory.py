@@ -71,10 +71,27 @@ def slugify(text: str) -> str:
     return re.sub(r"-{2,}", "-", slug)
 
 
-def build_name(brand: str, model: str, storage: str) -> str:
-    """The title is never typed by hand — it's always Brand Model Storage,
-    so cards and search stay consistent across every item."""
-    return f"{brand} {model} {storage}"
+def build_name(brand: str, model: str, storage: str, category: str | None = None) -> str:
+    """The title is never typed by hand, so cards and search stay consistent.
+
+    Brand Model — storage goes in the spec line under it, not the title.
+    Anything else that belongs in the title, like "(Mint)", goes in Model.
+    Computers are the exception and keep Brand Model Storage: their spec
+    line is for the CPU and RAM, and a drive size is part of what they are."""
+    parts = [brand, model, storage] if _value(category) == "Computers" else [brand, model]
+    return " ".join(p.strip() for p in parts if p and p.strip())
+
+
+def build_slug_source(brand: str, model: str, storage: str) -> str:
+    """What a new listing's id (its URL) is slugged from. Storage stays in
+    it even though it left the title: two of the same phone in different
+    sizes still get their own readable links."""
+    return " ".join(p.strip() for p in (brand, model, storage) if p and p.strip())
+
+
+def _value(category) -> str | None:
+    # Accepts the Category enum or its plain string.
+    return getattr(category, "value", category)
 
 
 def parse_price_cents(raw: str) -> int:
