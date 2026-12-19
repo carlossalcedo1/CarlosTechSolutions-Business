@@ -8,6 +8,7 @@
     "dev": "vite",
     "prebuild": "node scripts/ensure-catalog.mjs",
     "build": "tsc -b && vite build",
+    "postbuild": "node scripts/build-sitemap.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

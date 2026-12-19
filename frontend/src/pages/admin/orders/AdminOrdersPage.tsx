@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AdminPageHeader } from "../../../components/AdminLayout";
 import {
   AdminTable,
@@ -8,20 +8,96 @@ import {
   rowLinkClass,
   type Column,
 } from "../../../components/admin/AdminTable";
-import { ErrorNote } from "../../../components/admin/ui";
+import { ErrorNote, inputClass } from "../../../components/admin/ui";
+import { TrackingUsage } from "../../../components/admin/TrackingUsage";
 import { formatPrice } from "../../../lib/format";
-import { getRecentOrders, markOrderShipped, ApiError, type AdminOrder } from "../../../lib/api";
+import {
+  getOrders,
+  markOrderShipped,
+  retryPackage,
+  ApiError,
+  type OrderStage,
+  type OrdersResponse,
+} from "../../../lib/api";
 import { orderDate, orderTime } from "./format";
 import type { OrderNotice } from "./AdminOrderTrackingPage";
 
-// The five most recent orders, and the two things you do with an order once
-// it's paid: send it, and give the buyer a way to follow it.
+// Every order, sorted into where it is: needs a tracking number, label made
+// but not dropped off, with the carrier, delivered. A dropdown picks the
+// group, each with its count, so nothing gets lost off the end of a list.
 //
 // The buttons change with the order. Unshipped: Mark as shipped and Add
-// tracking. Shipped without a number: Add tracking. Shipped with one: View
+// tracking. Shipped without a number: Add tracking. With one: View
 // tracking, which is the USPS page itself rather than anything of ours.
+// Adding tracking is what emails the buyer, as before.
 
-const columns: Column<AdminOrder>[] = [
+type Row = OrdersResponse["orders"][number];
+
+const STAGES: { value: OrderStage; label: string; empty: string }[] = [
+  {
+    value: "tracking-needed",
+    label: "Tracking needed",
+    empty: "Every order has a tracking number.",
+  },
+  {
+    value: "pending-dropoff",
+    label: "Pending dropoff",
+    empty: "No labels waiting to be dropped off.",
+  },
+  { value: "in-transit", label: "In transit", empty: "Nothing with the carrier right now." },
+  { value: "delivered", label: "Delivered", empty: "Nothing delivered yet." },
+];
+
+function isStage(v: string | null): v is OrderStage {
+  return STAGES.some((s) => s.value === v);
+}
+
+function statusCell(o: Row) {
+  if (o.stage === "tracking-needed") {
+    return o.status === "shipped" ? (
+      <StatusPill tone="orange">Shipped, no tracking</StatusPill>
+    ) : (
+      <StatusPill tone="orange">To ship</StatusPill>
+    );
+  }
+  const t = o.tracking;
+  if (!t || (!t.registeredAt && t.registerError)) {
+    return (
+      <span>
+        <StatusPill tone="grey">Not tracked</StatusPill>
+        {t?.registerError && <span className="mt-1 block text-xs text-red-700">{t.registerError}</span>}
+      </span>
+    );
+  }
+  const pill =
+    o.stage === "delivered" ? (
+      <StatusPill tone="green">Delivered</StatusPill>
+    ) : o.stage === "in-transit" ? (
+      <StatusPill tone="orange">
+        {t.status === "RETURNED"
+          ? "Returned"
+          : t.status === "FAILURE"
+            ? "Problem"
+            : t.substatus === "out_for_delivery"
+              ? "Out for delivery"
+              : "In transit"}
+      </StatusPill>
+    ) : (
+      <StatusPill tone="grey">Label created</StatusPill>
+    );
+  return (
+    <span>
+      {pill}
+      {(t.statusDetails || t.location) && (
+        <span className="mt-1 block text-xs text-muted">
+          {[t.statusDetails, t.location].filter(Boolean).join(" · ")}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const columns: Column<Row>[] = [
   {
     header: "Date",
     cell: (o) => (
@@ -46,19 +122,15 @@ const columns: Column<AdminOrder>[] = [
     className: "whitespace-nowrap",
     cell: (o) => (o.amountCents != null ? formatPrice(o.amountCents) : "—"),
   },
-  {
-    header: "Status",
-    cell: (o) =>
-      o.status === "shipped" ? (
-        <StatusPill tone="green">Shipped</StatusPill>
-      ) : (
-        <StatusPill tone="orange">To ship</StatusPill>
-      ),
-  },
+  { header: "Status", cell: statusCell },
 ];
 
 export function AdminOrdersPage() {
-  const [data, setData] = useState<Awaited<ReturnType<typeof getRecentOrders>> | null>(null);
+  const [data, setData] = useState<OrdersResponse | null>(null);
+  // The chosen group lives in the URL, so coming back from Add tracking
+  // (or a reload) lands on the same one.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("show");
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -71,12 +143,12 @@ export function AdminOrdersPage() {
     () => (location.state as { notice?: OrderNotice } | null)?.notice ?? null,
   );
   useEffect(() => {
-    if (location.state) navigate(location.pathname, { replace: true, state: null });
-  }, [location.state, location.pathname, navigate]);
+    if (location.state) navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [location.state, location.pathname, location.search, navigate]);
 
   const load = useCallback(async () => {
     try {
-      setData(await getRecentOrders());
+      setData(await getOrders());
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't load orders.");
@@ -87,28 +159,34 @@ export function AdminOrdersPage() {
     void load();
   }, [load]);
 
-  async function ship(order: AdminOrder) {
+  async function act(order: Row, action: "ship" | "retry") {
     if (busyId) return;
     setBusyId(order.id);
     setError(null);
     try {
-      const updated = await markOrderShipped(order.id);
-      // Swap the row in place rather than reloading the list, so the table
-      // doesn't jump while you're working down it.
-      setData((d) => d && { ...d, orders: d.orders.map((o) => (o.id === updated.id ? updated : o)) });
+      if (action === "ship") await markOrderShipped(order.id);
+      else if (order.tracking) await retryPackage(order.tracking.id);
+      // Reload rather than patch the row: either can move it to another
+      // group, and the counts have to follow.
+      await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't mark that shipped.");
+      setError(err instanceof ApiError ? err.message : "That didn't work — try again.");
     } finally {
       setBusyId(null);
     }
   }
 
-  function actions(o: AdminOrder) {
+  function actions(o: Row) {
     return (
       <>
         {o.status === "paid" && (
-          <RowButton onClick={() => void ship(o)} disabled={busyId === o.id}>
+          <RowButton onClick={() => void act(o, "ship")} disabled={busyId === o.id}>
             {busyId === o.id ? "Saving…" : "Mark as shipped"}
+          </RowButton>
+        )}
+        {o.tracking && !o.tracking.registeredAt && (
+          <RowButton onClick={() => void act(o, "retry")} disabled={busyId === o.id}>
+            Retry tracking
           </RowButton>
         )}
         {o.trackingUrl ? (
@@ -124,11 +202,17 @@ export function AdminOrdersPage() {
     );
   }
 
+  // Asked for in the URL, else the first group with anything in it, so
+  // opening the tab shows what needs doing.
+  const stage: OrderStage = isStage(asked)
+    ? asked
+    : (STAGES.find((s) => data && data.counts[s.value] > 0)?.value ?? "tracking-needed");
+
   return (
     <div>
       <AdminPageHeader
         title="Orders"
-        description="The five most recent paid orders. Orders show up here from the moment Stripe confirms payment."
+        description="Every paid order, grouped by where it is. Orders show up here from the moment Stripe confirms payment."
       />
 
       {notice && (
@@ -152,37 +236,45 @@ export function AdminOrdersPage() {
 
       {data && (
         <div className="mt-6">
-          {data.olderUnshipped > 0 && (
-            // Only five fit, so an unshipped order that's sixth-newest would
-            // otherwise just vanish from view. This is the line that stops
-            // one going out late because nobody could see it.
-            <p className="mb-4 rounded-xl border border-brand-bright bg-brand/5 px-4 py-3 text-sm text-ink">
-              {data.olderUnshipped === 1
-                ? "1 older order still hasn't shipped"
-                : `${data.olderUnshipped} older orders still haven't shipped`}{" "}
-              — it&apos;s further back than the five shown here. The sale-alert email has its
-              address.
-            </p>
-          )}
+          <label htmlFor="stage" className="text-sm font-medium text-ink">
+            Show
+          </label>
+          <select
+            id="stage"
+            value={stage}
+            onChange={(e) => setParams({ show: e.target.value }, { replace: true })}
+            className={`${inputClass} mt-1.5 sm:max-w-xs`}
+          >
+            {STAGES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label} ({data.counts[s.value]})
+              </option>
+            ))}
+          </select>
 
-          <AdminTable
-            rows={data.orders}
-            columns={columns}
-            rowKey={(o) => o.id}
-            actions={actions}
-            empty={
-              <>
-                No orders yet. They&apos;ll appear here as soon as one is paid — anything from
-                before this was switched on is in your Stripe dashboard.
-              </>
-            }
-          />
+          <div className="mt-4">
+            <AdminTable
+              rows={data.orders.filter((o) => o.stage === stage)}
+              columns={columns}
+              rowKey={(o) => o.id}
+              actions={actions}
+              empty={
+                data.total === 0 ? (
+                  <>
+                    No orders yet. They&apos;ll appear here as soon as one is paid — anything from
+                    before this was switched on is in your Stripe dashboard.
+                  </>
+                ) : (
+                  STAGES.find((s) => s.value === stage)?.empty
+                )
+              }
+            />
+          </div>
 
-          {data.total > data.orders.length && (
-            <p className="mt-3 text-xs text-muted">
-              Showing the {data.orders.length} newest of {data.total}.
-            </p>
-          )}
+          <TrackingUsage used={data.usedThisMonth} limit={data.monthlyLimit} />
+          <p className="mt-2 text-xs text-muted">
+            Shared with the Packages tab: every order you add tracking to uses one.
+          </p>
         </div>
       )}
     </div>

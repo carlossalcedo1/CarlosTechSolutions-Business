@@ -137,10 +137,15 @@ def test_without_shippo_it_says_so(admin):
 # --- orders ---------------------------------------------------------------------
 
 
-def test_tracking_an_order_adds_it_to_packages(admin, shippo, order_store):
+def test_tracking_an_order_adds_it_to_packages(admin, shippo, order_store, package_store):
     order_store.record({"id": "cs_1", "itemName": "iPhone 13 128GB", "customerEmail": None})
     admin.put("/api/admin/orders/cs_1/tracking", json={"trackingNumber": NUMBER})
-    packages = admin.get("/api/admin/packages").json()["packages"]
+    # Tracked, but shown on the Orders tab rather than Packages — which
+    # still counts its registration toward the month's allowance.
+    body = admin.get("/api/admin/packages").json()
+    assert body["packages"] == []
+    assert body["usedThisMonth"] == 1
+    packages = package_store.all_newest_first()
     assert len(packages) == 1
     assert packages[0]["kind"] == "order"
     assert packages[0]["orderId"] == "cs_1"

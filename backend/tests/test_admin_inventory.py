@@ -92,6 +92,7 @@ def catalog(settings):
         ("get", "/api/admin/inventory"),
         ("post", "/api/admin/inventory"),
         ("patch", "/api/admin/inventory/x"),
+        ("put", "/api/admin/inventory/x"),
         ("post", "/api/admin/inventory/x/sold"),
         ("get", "/api/admin/deploy"),
         ("post", "/api/admin/deploy"),
@@ -332,6 +333,99 @@ def test_edit_rejects_fields_outside_the_list(admin, listed):
 
 def test_edit_unknown_listing(admin):
     res = admin.patch("/api/admin/inventory/ghost", json={"field": "price", "value": "1"})
+    assert res.status_code == 404
+
+
+# --- PUT /inventory/{id} (full edit, photos included) -----------------------
+
+
+@pytest.fixture
+def with_photos(admin, settings):
+    """A listing made through the panel, with two real photos on disk."""
+    files = [("photos", ("a.png", png(), "image/png")), ("photos", ("b.png", png(), "image/png"))]
+    return admin.post("/api/admin/inventory", data=form(), files=files).json()
+
+
+def put(admin, item, files=(), **overrides):
+    data = form(**overrides)
+    data.setdefault("photoOrder", item["images"])
+    return admin.put(f"/api/admin/inventory/{item['id']}", data=data, files=list(files))
+
+
+def test_update_changes_every_field_and_keeps_the_url(admin, settings, with_photos):
+    res = put(admin, with_photos, price="199", storage="256GB", featured="true", specs="One\nTwo")
+    assert res.status_code == 200
+    after = res.json()
+    assert after["id"] == with_photos["id"]
+    assert after["name"] == "Apple iPhone 13 256GB"
+    assert after["priceCents"] == 19900
+    assert after["featured"] is True
+    assert after["specs"] == ["One", "Two"]
+    assert after["images"] == with_photos["images"]
+    assert after["dateAdded"] == with_photos["dateAdded"]
+    assert admin.app.state.catalog[after["id"]].priceCents == 19900
+
+
+def test_update_reorders_removes_and_adds_photos(admin, settings, with_photos):
+    first, second = with_photos["images"]
+    folder = settings.public_items_dir / with_photos["id"]
+    res = put(
+        admin,
+        with_photos,
+        files=[("photos", ("c.png", png(), "image/png"))],
+        photoOrder=["new", second],
+    )
+    assert res.status_code == 200
+    images = res.json()["images"]
+    assert images[1] == second
+    assert images[0].startswith(f"/items/{with_photos['id']}/") and images[0] not in (first, second)
+    assert (folder / images[0].rsplit("/", 1)[1]).is_file()
+    # Removed from the listing, so removed from disk.
+    assert not (folder / "1.jpg").exists()
+    assert catalog(settings)[0].images == images
+
+
+def test_update_can_remove_every_photo(admin, settings, with_photos):
+    res = put(admin, with_photos, photoOrder=[])
+    assert res.status_code == 200
+    assert res.json()["images"] == []
+
+
+def test_update_rejects_a_path_the_listing_doesnt_have(admin, settings, with_photos):
+    res = put(admin, with_photos, photoOrder=["/items/other/1.jpg"])
+    assert res.status_code == 400
+    assert catalog(settings)[0].images == with_photos["images"]
+
+
+def test_update_rejects_a_mismatched_photo_count(admin, with_photos):
+    res = put(admin, with_photos, photoOrder=[*with_photos["images"], "new"])
+    assert res.status_code == 400
+
+
+def test_bad_update_writes_nothing(admin, settings, with_photos):
+    folder = settings.public_items_dir / with_photos["id"]
+    before = sorted(p.name for p in folder.iterdir())
+    res = put(
+        admin,
+        with_photos,
+        files=[("photos", ("c.png", png(), "image/png"))],
+        photoOrder=[*with_photos["images"], "new"],
+        price="free",
+    )
+    assert res.status_code == 400
+    assert sorted(p.name for p in folder.iterdir()) == before
+    assert catalog(settings)[0].priceCents == 28999
+
+
+def test_update_too_many_photos(admin, with_photos):
+    files = [("photos", (f"{n}.png", png(20, 20), "image/png")) for n in range(9)]
+    res = put(admin, with_photos, files=files, photoOrder=[*with_photos["images"], *["new"] * 9])
+    assert res.status_code == 400
+    assert "most is 10" in res.json()["detail"]
+
+
+def test_update_unknown_listing(admin):
+    res = admin.put("/api/admin/inventory/ghost", data=form())
     assert res.status_code == 404
 
 

@@ -47,6 +47,28 @@
 		}
 	}
 
+	# Listing photos: the deployed copy if there is one, else the one the
+	# panel just wrote to frontend/public/items/ (mounted at /pending).
+	# Without the fallback a listing saved from the phone shows a broken
+	# cover on the panel's own cards until the next deploy — /srv only
+	# holds what the last build copied — and the SPA fallback below would
+	# answer with index.html, which Safari draws as a "?".
+	# Deployed first so an undeployed edit never changes the live site.
+	handle /items/* {
+		@deployed file {
+			root /srv
+		}
+		handle @deployed {
+			root * /srv
+			file_server
+		}
+		handle {
+			root * /pending
+			file_server
+		}
+		header Cache-Control "no-cache, must-revalidate"
+	}
+
 	handle {
 		root * /srv
 

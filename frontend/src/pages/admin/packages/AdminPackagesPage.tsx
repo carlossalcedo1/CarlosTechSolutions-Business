@@ -8,6 +8,7 @@ import {
   type Column,
 } from "../../../components/admin/AdminTable";
 import { ErrorNote, Field, PillButton, inputClass } from "../../../components/admin/ui";
+import { TrackingUsage } from "../../../components/admin/TrackingUsage";
 import {
   addPackage,
   deletePackage,
@@ -19,10 +20,11 @@ import {
   type TrackedPackage,
 } from "../../../lib/api";
 
-// Everything on its way somewhere: orders you've shipped (added here on
-// their own when you give an order a tracking number) and parts coming to
-// you (added below). Shippo watches each number and reports every scan; a
-// package turning "delivered" pushes to your phone.
+// Your own packages: parts and anything else coming to you. Customer
+// orders are tracked too, but they show on the Orders tab; they still
+// spend this month's registrations, so the counter below includes them.
+// Shippo watches each number and reports every scan; a package turning
+// "delivered" pushes to your phone.
 
 // Each carrier's own tracking page, for the row's link.
 const CARRIERS: { value: Carrier; name: string; trackUrl: string }[] = [
@@ -78,10 +80,7 @@ const columns: Column<TrackedPackage>[] = [
   {
     header: "Package",
     cell: (p) => (
-      <span>
-        {p.label}
-        <span className="block text-xs text-muted">{p.kind === "order" ? "Order" : "Parts"}</span>
-      </span>
+      <span>{p.label}</span>
     ),
   },
   {
@@ -196,13 +195,11 @@ export function AdminPackagesPage() {
     );
   }
 
-  const full = data ? data.usedThisMonth >= data.monthlyLimit : false;
-
   return (
     <div>
       <AdminPageHeader
         title="Packages"
-        description="Orders you've shipped and parts on their way to you. You'll get a push when one is delivered."
+        description="Packages on their way to you. You'll get a push when one is delivered. Customer orders are tracked on the Orders tab."
       />
 
       {data && !data.configured && (
@@ -257,7 +254,13 @@ export function AdminPackagesPage() {
         </PillButton>
       </form>
 
-      {data && <UsageCounter data={data} full={full} />}
+      {data && (
+        <TrackingUsage
+          used={data.usedThisMonth}
+          limit={data.monthlyLimit}
+          byMonth={data.usedByMonth}
+        />
+      )}
 
       <div className="mt-4">
         <ErrorNote error={error} />
@@ -276,74 +279,11 @@ export function AdminPackagesPage() {
             actions={actions}
             empty={
               <>
-                Nothing tracked yet. Add parts above; orders appear here on their own when you give
-                one a tracking number.
+                Nothing tracked yet. Add a package above.
               </>
             }
           />
         </div>
-      )}
-    </div>
-  );
-}
-
-// "2026-11" -> "November 2026". Parsed by hand at noon UTC so no timezone
-// can push the 1st back into the previous month.
-function monthName(key: string): string {
-  const [year, month] = key.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, 1, 12)).toLocaleDateString(undefined, {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-// This month's Shippo registrations against the free allowance, then the
-// months before it. Counts registrations, not packages: a deleted package
-// still used its registration, and one Shippo refused never used one.
-function UsageCounter({ data, full }: { data: PackagesResponse; full: boolean }) {
-  const { usedThisMonth: used, monthlyLimit: limit } = data;
-  const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 100;
-  // Months are UTC on the server (packages.month_key), so match that here.
-  const thisMonth = new Date().toISOString().slice(0, 7);
-  const earlier = (data.usedByMonth ?? []).filter((m) => m.month !== thisMonth);
-
-  return (
-    <div className="mt-4 rounded-2xl border border-hairline p-5">
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="text-sm font-medium">Packages tracked this month</p>
-        <p className={`text-2xl font-semibold tabular-nums ${full ? "text-red-700" : ""}`}>
-          {used}
-          <span className="text-base font-normal text-muted"> / {limit}</span>
-        </p>
-      </div>
-      <div
-        className="mt-3 h-2 overflow-hidden rounded-full bg-black/5"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={limit}
-        aria-valuenow={used}
-        aria-label="Free tracking registrations used this month"
-      >
-        <div
-          className={`h-full rounded-full ${full ? "bg-red-600" : "bg-brand"}`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <p className={`mt-2 text-xs ${full ? "font-medium text-red-700" : "text-muted"}`}>
-        {full
-          ? "Free allowance used up — new packages won't be tracked until next month."
-          : `${limit - used} free left this month.`}
-      </p>
-      {earlier.length > 0 && (
-        <ul className="mt-4 space-y-1 border-t border-hairline pt-3 text-sm">
-          {earlier.map((m) => (
-            <li key={m.month} className="flex justify-between text-muted">
-              <span>{monthName(m.month)}</span>
-              <span className="tabular-nums">{m.used}</span>
-            </li>
-          ))}
-        </ul>
       )}
     </div>
   );

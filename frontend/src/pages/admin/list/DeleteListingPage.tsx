@@ -98,7 +98,7 @@ export function DeleteListingPage() {
       <Link to="/admin/list/delete" className="inline-block text-sm text-muted hover:text-ink">
         &larr; Pick a different listing
       </Link>
-      <AdminPageHeader title="Delete Listing" description={item.name} />
+      <AdminPageHeader title="Mark listing as sold" description={item.name} />
 
       <div className="mt-6 max-w-[14rem]">
         <ProductCard item={item} />

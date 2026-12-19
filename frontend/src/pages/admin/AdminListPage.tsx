@@ -88,10 +88,10 @@ export function AdminListPage() {
               <>
                 <PillLink to="/admin/list/create">Create Listing</PillLink>
                 {hasItems && <PillLink to="/admin/list/edit">Edit Listing</PillLink>}
-                {hasItems && <PillLink to="/admin/list/delete">Delete Listing</PillLink>}
+                {hasItems && <PillLink to="/admin/list/delete">Mark listing as sold</PillLink>}
               </>
             ) : (
-              <p className="text-sm text-muted">Create, Edit and Delete are switched off here.</p>
+              <p className="text-sm text-muted">Create, Edit and Mark as sold are switched off here.</p>
             )}
           </div>
 

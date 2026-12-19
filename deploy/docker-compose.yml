@@ -31,6 +31,9 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ../frontend/dist:/srv:ro
+      # Photos saved from the admin panel but not yet deployed — Caddyfile's
+      # /items/* falls back here so the panel can show them right away.
+      - ../frontend/public:/pending:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:

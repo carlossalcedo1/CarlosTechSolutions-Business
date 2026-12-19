@@ -59,14 +59,6 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-async function patch<T>(path: string, body: unknown): Promise<T> {
-  return send<T>(path, {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
 /** Multipart, for photo uploads. No content-type header on purpose: the
  *  browser has to write its own, because it carries the boundary string
  *  the server needs to split the parts apart. */
@@ -266,24 +258,12 @@ export function createListing(form: FormData) {
   return postForm<AdminItem>("/admin/inventory", form);
 }
 
-export type EditableField =
-  | "price"
-  | "quantity"
-  | "condition"
-  | "category"
-  | "brand"
-  | "model"
-  | "storage"
-  | "inventoryId"
-  | "specLine"
-  | "specs"
-  | "featured";
-
-export function editListing(id: string, field: EditableField, value: string | boolean) {
-  return patch<{ before: AdminItem; after: AdminItem }>(
-    `/admin/inventory/${encodeURIComponent(id)}`,
-    { field, value },
-  );
+/** The whole listing at once — the Create form's fields, plus the photos:
+ *  "photoOrder" lists the final order (a kept path, or "new" for the next
+ *  file in "photos"). Anything currently on the listing and not in it is
+ *  removed. */
+export function updateListing(id: string, form: FormData) {
+  return send<AdminItem>(`/admin/inventory/${encodeURIComponent(id)}`, { method: "PUT", body: form });
 }
 
 /** "Delete" in the panel: log the sale and take the units off, dropping the
@@ -347,8 +327,33 @@ export type AdminOrder = {
   trackingUrl: string | null;
 };
 
-export function getRecentOrders() {
-  return send<{ orders: AdminOrder[]; total: number; olderUnshipped: number }>("/admin/orders");
+/** Where an order is, in the Orders tab's dropdown order. */
+export type OrderStage = "tracking-needed" | "pending-dropoff" | "in-transit" | "delivered";
+
+export type OrderTracking = {
+  /** The package's id, for retrying a registration Shippo refused. */
+  id: string;
+  status: string | null;
+  substatus: string | null;
+  statusDetails: string | null;
+  statusDate: string | null;
+  location: string;
+  registeredAt: number | null;
+  registerError: string | null;
+  deliveredAt: number | null;
+};
+
+export type OrdersResponse = {
+  orders: (AdminOrder & { stage: OrderStage; tracking: OrderTracking | null })[];
+  counts: Record<OrderStage, number>;
+  total: number;
+  /** Shippo registrations this month, Packages and orders together. */
+  usedThisMonth: number;
+  monthlyLimit: number;
+};
+
+export function getOrders() {
+  return send<OrdersResponse>("/admin/orders");
 }
 
 export function getOrder(id: string) {

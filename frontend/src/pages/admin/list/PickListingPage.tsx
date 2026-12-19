@@ -18,7 +18,7 @@ const COPY = {
     empty: "There's nothing in the catalog to edit yet.",
   },
   delete: {
-    title: "Delete Listing",
+    title: "Mark listing as sold",
     description: "Tap the listing that sold. It moves to your sold log rather than being erased.",
     empty: "Nothing is for sale right now, so there's nothing to mark sold.",
   },

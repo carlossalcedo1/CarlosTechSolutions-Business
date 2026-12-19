@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import threading
@@ -269,6 +270,167 @@ def _save_photos(photos: list[UploadFile], item_id: str, settings: Settings) -> 
             f"None of the {len(uploads)} photo(s) could be read, so nothing was saved.",
         )
     return web_paths
+
+
+# --- update (the whole listing, photos included) ----------------------------
+
+NEW_PHOTO = "new"
+
+
+@router.put("/inventory/{item_id}")
+def update_item(
+    item_id: str,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    category: str = Form(...),
+    brand: str = Form(...),
+    model: str = Form(...),
+    storage: str = Form(...),
+    condition: str = Form(...),
+    inventoryId: str = Form(...),
+    price: str = Form(...),
+    quantity: str = Form(...),
+    specLine: str = Form(...),
+    specs: str = Form(...),
+    featured: bool = Form(False),
+    photoOrder: list[str] = Form(default=[]),
+    photos: list[UploadFile] = File(default=[]),
+):
+    """The Create form again, filled in: every field at once, plus the
+    photos. `photoOrder` is the final order, one entry per photo — either
+    a path the listing already has (kept) or "new" (the next upload, in
+    the order sent). A current photo missing from it is removed.
+
+    The id, description and dateAdded stay as they were. The id is the URL,
+    and changing it would break every link already shared to it."""
+    _require_repo(settings)
+
+    uploads = [p for p in photos if p.filename]
+    if photoOrder.count(NEW_PHOTO) != len(uploads):
+        raise HTTPException(400, "The photo list and the uploaded photos don't match — try again.")
+    if len(photoOrder) > MAX_PHOTOS:
+        raise HTTPException(400, f"That's {len(photoOrder)} photos — the most is {MAX_PHOTOS}.")
+
+    try:
+        price_cents = parse_price_cents(price)
+        qty = parse_quantity(quantity)
+        spec_list = parse_specs(specs)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+    brand, model, storage = brand.strip(), model.strip(), storage.strip()
+
+    with _catalog_lock:
+        items = load_catalog(settings.catalog_path)
+        index = next((i for i, it in enumerate(items) if it.id == item_id), None)
+        if index is None:
+            raise HTTPException(404, "That listing doesn't exist anymore.")
+        before = items[index]
+
+        kept = [p for p in photoOrder if p != NEW_PHOTO]
+        # Only paths this listing already has: anything else would let the
+        # form point a listing at another one's photos, or at any file.
+        stray = [p for p in kept if p not in before.images]
+        if stray or len(set(kept)) != len(kept):
+            raise HTTPException(400, "The photo list is out of date — reload the page and try again.")
+
+        data = before.model_dump()
+        data.update(
+            category=category,
+            brand=brand,
+            model=model,
+            storage=storage,
+            name=build_name(brand, model, storage),
+            condition=condition,
+            inventoryId=inventoryId.strip(),
+            priceCents=price_cents,
+            quantity=qty,
+            specLine=specLine.strip(),
+            specs=spec_list,
+            featured=featured,
+        )
+        # Validate every field before writing any photo, as create does.
+        try:
+            Category(category)
+            Condition(condition)
+            Item.model_validate(data)
+        except ValidationError as exc:
+            raise HTTPException(400, _readable(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(400, f"Invalid choice: {exc}") from None
+
+        added = _add_photos(uploads, item_id, settings)
+        if uploads and not any(added):
+            raise HTTPException(
+                400,
+                f"None of the {len(uploads)} new photo(s) could be read, so nothing was saved.",
+            )
+
+        images: list[str] = []
+        new_iter = iter(added)
+        for entry in photoOrder:
+            if entry == NEW_PHOTO:
+                path = next(new_iter)
+                if path:  # an unreadable one is skipped, as on create
+                    images.append(path)
+            else:
+                images.append(entry)
+        data["images"] = images
+
+        after = Item.model_validate(data)
+        items[index] = after
+        save_catalog(items, settings.catalog_path)
+        _reload_app_catalog(request, items)
+        _mark_changed(settings)
+
+        # Only once the catalog no longer points at them. The live site keeps
+        # its own deployed copy until the next deploy, so nothing breaks there.
+        for gone in set(before.images) - set(images):
+            _remove_photo(gone, item_id, settings)
+
+    return after.model_dump(mode="json")
+
+
+def _add_photos(uploads: list[UploadFile], item_id: str, settings: Settings) -> list[str | None]:
+    """Convert each upload into the listing's folder; its web path, or None
+    for one that couldn't be read.
+
+    Each gets a fresh random name rather than the next number. A number can
+    have been used before by a photo since removed, and the deployed copy of
+    that old photo would then be served in place of the new one (Caddy
+    prefers the deployed file) until the next deploy."""
+    if not uploads:
+        return []
+    pillow = open_pillow()
+    if pillow is None:
+        raise HTTPException(500, "Pillow isn't installed on the server.")
+    Image, ImageOps, _heif = pillow
+
+    dest_dir = settings.public_items_dir / item_id
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    paths: list[str | None] = []
+    for upload in uploads:
+        dest = dest_dir / f"{secrets.token_hex(4)}.jpg"
+        try:
+            save_as_jpeg(upload.file, dest, Image, ImageOps)
+        except Exception:
+            dest.unlink(missing_ok=True)
+            paths.append(None)
+            continue
+        paths.append(f"/items/{item_id}/{dest.name}")
+    return paths
+
+
+def _remove_photo(web_path: str, item_id: str, settings: Settings) -> None:
+    """Delete a photo the listing no longer uses — only ever a plain file
+    inside this listing's own folder."""
+    prefix = f"/items/{item_id}/"
+    if not web_path.startswith(prefix):
+        return
+    name = web_path[len(prefix):]
+    if not name or "/" in name or name.startswith("."):
+        return
+    (settings.public_items_dir / item_id / name).unlink(missing_ok=True)
 
 
 # --- edit -------------------------------------------------------------------

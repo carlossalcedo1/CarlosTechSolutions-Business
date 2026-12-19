@@ -22,21 +22,66 @@ logger = logging.getLogger("app.admin_orders")
 
 router = APIRouter(prefix="/api/admin/orders")
 
-RECENT = 5
+# The Orders tab's groups, in the order the dropdown lists them: the life
+# of a shipment, from sold to on the doorstep.
+STAGES = ("tracking-needed", "pending-dropoff", "in-transit", "delivered")
+
+# Shippo statuses that mean the carrier has it. RETURNED and FAILURE are
+# still moving (or stuck) somewhere in the carrier's hands, so they stay
+# with in-transit, where the status line says what's wrong.
+_MOVING = {"TRANSIT", "RETURNED", "FAILURE"}
+
+
+def stage(order: dict, package: dict | None) -> str:
+    """Where an order is. No tracking number yet means it needs one —
+    marked shipped or not, there's nothing for the buyer to follow. After
+    that, Shippo's latest status decides; a number Shippo hasn't scanned
+    (or isn't watching) is a label waiting to be dropped off."""
+    if not order.get("trackingNumber"):
+        return "tracking-needed"
+    status = (package or {}).get("status")
+    if status == "DELIVERED":
+        return "delivered"
+    if status in _MOVING:
+        return "in-transit"
+    return "pending-dropoff"
+
+
+def _tracking_view(package: dict | None) -> dict | None:
+    if package is None:
+        return None
+    keys = ("id", "status", "substatus", "statusDetails", "statusDate", "location",
+            "registeredAt", "registerError", "deliveredAt")
+    return {k: package.get(k) for k in keys}
 
 
 @router.get("")
-def recent_orders(request: Request):
-    store = request.app.state.order_store
-    orders = store.all_newest_first()
-    recent, older = orders[:RECENT], orders[RECENT:]
+def list_orders(request: Request, settings: Settings = Depends(get_settings)):
+    """Every order, each with its stage and tracking status, plus how many
+    are in each stage and this month's Shippo usage — order tracking spends
+    the same free allowance as the Packages tab."""
+    orders = request.app.state.order_store.all_newest_first()
+    package_store = request.app.state.package_store
+    # By tracking number, not order id: a corrected number leaves the old
+    # package behind, and only the one on the order now counts.
+    by_number = {p["trackingNumber"]: p for p in package_store.all_newest_first()}
+
+    rows = []
+    counts = {s: 0 for s in STAGES}
+    for order in orders:
+        package = by_number.get(order.get("trackingNumber") or "")
+        view = public_view(order)
+        view["stage"] = stage(order, package)
+        view["tracking"] = _tracking_view(package)
+        counts[view["stage"]] += 1
+        rows.append(view)
+
     return {
-        "orders": [public_view(o) for o in recent],
-        "total": len(orders),
-        # Only five are shown, so an unshipped order that's sixth-newest
-        # would drop out of sight entirely. Counting them means the panel
-        # can say so instead of letting one go unshipped unnoticed.
-        "olderUnshipped": sum(1 for o in older if not o.get("shippedAt")),
+        "orders": rows,
+        "counts": counts,
+        "total": len(rows),
+        "usedThisMonth": package_store.registrations_this_month(),
+        "monthlyLimit": settings.shippo_monthly_limit,
     }
 
 

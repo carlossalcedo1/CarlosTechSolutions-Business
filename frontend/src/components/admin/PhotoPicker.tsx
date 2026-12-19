@@ -6,7 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export const MAX_PHOTOS = 10;
 
-export type Photo = { file: File; url: string; key: string };
+/** A photo on screen: either one just picked (`file`, previewed from an
+ *  object URL) or one the listing already has (`existing`, its web path). */
+export type Photo = { url: string; key: string; file?: File; existing?: string };
+
+/** How the server reads the list: a kept photo's path, or "new" for the
+ *  next uploaded file. Must match NEW_PHOTO in admin_inventory.py. */
+const NEW_PHOTO = "new";
 
 /**
  * Owns the chosen photos and their preview URLs.
@@ -18,13 +24,15 @@ export type Photo = { file: File; url: string; key: string };
  * still on screen each time a photo was added or reordered, since the new
  * list reuses the same URLs. That's the bug this replaced.
  */
-export function usePhotoPicker() {
-  const [photos, setPhotos] = useState<Photo[]>([]);
+export function usePhotoPicker(initial: readonly string[] = []) {
+  const [photos, setPhotos] = useState<Photo[]>(() =>
+    initial.map((path) => ({ url: path, key: path, existing: path })),
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const photosRef = useRef(photos);
   photosRef.current = photos;
 
-  useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
+  useEffect(() => () => photosRef.current.forEach(revoke), []);
 
   // Side effects (creating and revoking URLs) happen here, outside the
   // setPhotos updaters. React's StrictMode runs updaters twice in
@@ -46,7 +54,7 @@ export function usePhotoPicker() {
 
   const remove = useCallback((key: string) => {
     const gone = photosRef.current.find((p) => p.key === key);
-    if (gone) URL.revokeObjectURL(gone.url);
+    if (gone) revoke(gone);
     setPhotos((prev) => prev.filter((p) => p.key !== key));
   }, []);
 
@@ -58,19 +66,31 @@ export function usePhotoPicker() {
   }, []);
 
   const clear = useCallback(() => {
-    photosRef.current.forEach((p) => URL.revokeObjectURL(p.url));
+    photosRef.current.forEach(revoke);
     setPhotos([]);
     setNotice(null);
   }, []);
 
-  /** Appended in display order: the server numbers them 1.jpg, 2.jpg… in
-   *  the order they arrive, and 1.jpg is the cover. */
-  const appendTo = useCallback(
-    (form: FormData) => photosRef.current.forEach((p) => form.append("photos", p.file, p.file.name)),
-    [],
-  );
+  /** Appended in display order, first is the cover. New files go up as
+   *  "photos"; "photoOrder" says where each one goes among the photos the
+   *  listing already has (Edit reads it; Create has none and ignores it). */
+  const appendTo = useCallback((form: FormData) => {
+    for (const p of photosRef.current) {
+      if (p.file) {
+        form.append("photoOrder", NEW_PHOTO);
+        form.append("photos", p.file, p.file.name);
+      } else if (p.existing) {
+        form.append("photoOrder", p.existing);
+      }
+    }
+  }, []);
 
   return { photos, notice, add, remove, makeCover, clear, appendTo };
+}
+
+/** Only picked files have an object URL to give back. */
+function revoke(p: Photo) {
+  if (p.file) URL.revokeObjectURL(p.url);
 }
 
 export function PhotoPicker({
@@ -155,7 +175,7 @@ function PhotoThumb({ photo }: { photo: Photo }) {
   if (broken) {
     return (
       <div className="flex aspect-square items-center justify-center bg-surface p-2 text-center text-[11px] break-all text-muted">
-        {photo.file.name}
+        {photo.file?.name ?? photo.existing?.split("/").pop()}
       </div>
     );
   }

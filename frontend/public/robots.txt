@@ -1,0 +1,11 @@
+# Everything public is open to search engines. The paths below are private
+# or only make sense mid-purchase; scripts/build-sitemap.mjs leaves out the
+# same ones.
+User-agent: *
+Disallow: /admin
+Disallow: /login
+Disallow: /checkout/
+Disallow: /code
+Disallow: /api/
+
+Sitemap: https://nexfixtech.com/sitemap.xml

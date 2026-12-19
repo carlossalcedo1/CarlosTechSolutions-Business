@@ -189,17 +189,48 @@ def test_every_route_requires_an_admin(client, method, path):
     assert getattr(client, method)(path).status_code == 401
 
 
-def test_only_the_five_newest_newest_first(admin, order_store):
+def test_every_order_is_listed_newest_first(admin, order_store):
     seed(order_store, 8)
     body = admin.get("/api/admin/orders").json()
-    assert [o["id"] for o in body["orders"]] == ["cs_7", "cs_6", "cs_5", "cs_4", "cs_3"]
+    assert [o["id"] for o in body["orders"]] == [f"cs_{i}" for i in range(7, -1, -1)]
     assert body["total"] == 8
 
 
-def test_unshipped_orders_beyond_the_five_are_counted(admin, order_store):
-    # cs_0..cs_2 fall outside the five shown; one of them already shipped.
-    seed(order_store, 8, shipped=[1])
-    assert admin.get("/api/admin/orders").json()["olderUnshipped"] == 2
+def test_orders_are_grouped_by_stage(admin, order_store, package_store):
+    seed(order_store, 5, shipped=[1])
+    for i, status in ((2, None), (3, "TRANSIT"), (4, "DELIVERED")):
+        number = f"9400100000000000000{i}"
+        order_store.set_tracking(f"cs_{i}", number)
+        package = package_store.add(number, f"Item {i}", "order", f"cs_{i}")
+        if status:
+            package_store.apply_track(package["id"], {"tracking_status": {"status": status}})
+
+    body = admin.get("/api/admin/orders").json()
+    stages = {o["id"]: o["stage"] for o in body["orders"]}
+    # Marked shipped without a number still needs one.
+    assert stages == {
+        "cs_0": "tracking-needed",
+        "cs_1": "tracking-needed",
+        "cs_2": "pending-dropoff",
+        "cs_3": "in-transit",
+        "cs_4": "delivered",
+    }
+    assert body["counts"] == {
+        "tracking-needed": 2,
+        "pending-dropoff": 1,
+        "in-transit": 1,
+        "delivered": 1,
+    }
+    in_transit = next(o for o in body["orders"] if o["id"] == "cs_3")
+    assert in_transit["tracking"]["status"] == "TRANSIT"
+
+
+def test_orders_report_the_monthly_tracking_usage(admin, order_store, package_store, settings):
+    package = package_store.add("9400100000000000000001", "x", "order", "cs_0")
+    package_store.mark_registered(package["id"])
+    body = admin.get("/api/admin/orders").json()
+    assert body["usedThisMonth"] == 1
+    assert body["monthlyLimit"] == settings.shippo_monthly_limit
 
 
 def test_status_and_link_are_derived(admin, order_store):

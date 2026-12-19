@@ -88,7 +88,10 @@ def _store(request: Request) -> PackageStore:
 def list_packages(request: Request, settings: Settings = Depends(get_settings)):
     store = _store(request)
     return {
-        "packages": store.all_newest_first(),
+        # Your own packages only. Orders' tracking lives on the Orders tab,
+        # though it still counts in usedThisMonth: each one used a
+        # registration all the same.
+        "packages": [p for p in store.all_newest_first() if p.get("kind") != "order"],
         "usedThisMonth": store.registrations_this_month(),
         "usedByMonth": store.registrations_by_month(),
         "monthlyLimit": settings.shippo_monthly_limit,
