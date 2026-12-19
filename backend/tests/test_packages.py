@@ -166,21 +166,77 @@ def test_an_order_still_saves_tracking_when_shippo_is_down(admin, shippo, order_
 # --- webhook --------------------------------------------------------------------
 
 
+def update(admin, status, **kw):
+    return hook(admin, {"event": "track_updated", "data": track(status, **kw)})
+
+
 def test_delivered_pushes_once(admin, shippo, sent):
     add(admin)
-    assert hook(admin, {"event": "track_updated", "data": track("TRANSIT")}).status_code == 200
-    assert sent["pushes"] == []
-    hook(admin, {"event": "track_updated", "data": track("DELIVERED")})
+    assert update(admin, "DELIVERED").status_code == 200
     assert len(sent["pushes"]) == 1
     push = sent["pushes"][0]
     assert push["title"] == "Delivered: Parts: iPhone 13 screens"
     assert NUMBER in push["message"] and "Gainesville, FL" in push["message"]
     # Shippo can repeat an update; the push mustn't.
-    hook(admin, {"event": "track_updated", "data": track("DELIVERED")})
+    update(admin, "DELIVERED")
     assert len(sent["pushes"]) == 1
     package = admin.get("/api/admin/packages").json()["packages"][0]
     assert package["status"] == "DELIVERED"
     assert package["deliveredAt"] is not None
+
+
+def test_each_milestone_pushes_once(admin, shippo, sent):
+    add(admin)  # registered as PRE_TRANSIT: a label, no push
+    assert sent["pushes"] == []
+    update(admin, "TRANSIT")  # first carrier scan
+    update(admin, "TRANSIT", city="Orlando")  # another scan, same milestone
+    update(admin, "TRANSIT", substatus={"code": "out_for_delivery"})
+    update(admin, "TRANSIT")  # back to plain transit: told already
+    update(admin, "DELIVERED")
+    titles = [p["title"] for p in sent["pushes"]]
+    assert titles == [
+        "In transit: Parts: iPhone 13 screens",
+        "Out for delivery: Parts: iPhone 13 screens",
+        "Delivered: Parts: iPhone 13 screens",
+    ]
+    assert "Status is TRANSIT" in sent["pushes"][0]["message"]
+    assert NUMBER in sent["pushes"][0]["message"]
+
+
+def test_a_problem_pushes(admin, shippo, sent):
+    add(admin)
+    update(admin, "TRANSIT")
+    update(admin, "FAILURE")
+    update(admin, "RETURNED")
+    assert [p["title"].split(":")[0] for p in sent["pushes"]] == [
+        "In transit",
+        "Delivery problem",
+        "Returned to sender",
+    ]
+
+
+def test_already_in_transit_when_added_doesnt_push(admin, shippo, sent, monkeypatch):
+    monkeypatch.setattr(
+        admin_packages, "register_track", lambda settings, number, **kw: track("TRANSIT", number=number)
+    )
+    add(admin)
+    update(admin, "TRANSIT")
+    assert sent["pushes"] == []
+
+
+def test_order_pushes_say_order(admin, shippo, sent, order_store):
+    order_store.record({"id": "cs_1", "itemName": "iPhone 13", "customerEmail": None})
+    admin.put("/api/admin/orders/cs_1/tracking", json={"trackingNumber": NUMBER})
+    update(admin, "TRANSIT")
+    assert sent["pushes"][0]["title"] == "In transit: Order: iPhone 13"
+
+
+def test_delivered_before_milestones_existed_doesnt_push_again(admin, shippo, sent, package_store):
+    add(admin)
+    package = package_store.all_newest_first()[0]
+    package_store.mark_delivered_notified(package["id"])  # the old flag only
+    update(admin, "DELIVERED")
+    assert sent["pushes"] == []
 
 
 def test_webhook_needs_the_token(client, admin, shippo, sent):

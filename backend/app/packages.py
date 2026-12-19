@@ -152,6 +152,22 @@ class PackageStore:
     def mark_register_error(self, package_id: str, message: str) -> dict | None:
         return self._update(package_id, registerError=message)
 
+    def claim_event(self, package_id: str, event: str) -> bool:
+        """Record that `event` (a milestone like "in_transit") has been
+        pushed for this package. True the first time only, so a repeated
+        or bounced-back update never pushes the same milestone twice."""
+        with self._lock:
+            data = self._read()
+            package = data["packages"].get(package_id)
+            if package is None:
+                return False
+            done = package.setdefault("notifiedEvents", [])
+            if event in done:
+                return False
+            done.append(event)
+            self._write(data)
+            return True
+
     def mark_delivered_notified(self, package_id: str) -> dict | None:
         return self._update(package_id, deliveredNotifiedAt=time.time())
 

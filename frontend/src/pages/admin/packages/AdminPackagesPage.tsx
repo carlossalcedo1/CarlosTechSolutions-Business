@@ -23,8 +23,9 @@ import {
 // Your own packages: parts and anything else coming to you. Customer
 // orders are tracked too, but they show on the Orders tab; they still
 // spend this month's registrations, so the counter below includes them.
-// Shippo watches each number and reports every scan; a package turning
-// "delivered" pushes to your phone.
+// Shippo watches each number and reports every scan; each milestone (in
+// transit, out for delivery, delivered, a problem) pushes to your phone
+// once — orders included.
 
 // Each carrier's own tracking page, for the row's link.
 const CARRIERS: { value: Carrier; name: string; trackUrl: string }[] = [

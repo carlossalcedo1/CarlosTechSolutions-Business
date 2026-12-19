@@ -3,8 +3,9 @@
 A package is a tracking number with a label: an order you've shipped (added
 automatically when tracking goes on an order) or parts on their way to you
 (added by hand). Registering it with Shippo is what gets it watched; after
-that, every scan arrives at /api/shippo-webhook, and a package turning
-"delivered" pushes to your phone.
+that, every scan arrives at /api/shippo-webhook, and each milestone — in
+transit, out for delivery, delivered, or a problem — pushes to your phone
+once.
 """
 
 from __future__ import annotations
@@ -77,7 +78,47 @@ def register(store: PackageStore, settings: Settings, package: dict) -> dict:
         return store.mark_register_error(package["id"], "Shippo didn't accept it — try again.")
     store.mark_registered(package["id"])
     updated, _ = store.apply_track(package["id"], track)
+    # Where it already is when you add it is no news: count that milestone
+    # as told, so only what happens next pushes.
+    if updated and (event := milestone(updated)):
+        store.claim_event(updated["id"], event)
     return updated or package
+
+
+# Tracking milestones worth a push, from Shippo's status. Every scan
+# arrives, but only a change of milestone pushes, and each one once.
+_TITLES = {
+    "in_transit": "In transit",
+    "out_for_delivery": "Out for delivery",
+    "delivered": "Delivered",
+    "failure": "Delivery problem",
+    "returned": "Returned to sender",
+}
+
+
+def milestone(package: dict) -> str | None:
+    status = package.get("status")
+    if status == "DELIVERED":
+        return "delivered"
+    if status == "TRANSIT":
+        return "out_for_delivery" if package.get("substatus") == "out_for_delivery" else "in_transit"
+    if status in ("FAILURE", "RETURNED"):
+        return status.lower()
+    return None  # PRE_TRANSIT / UNKNOWN: a label, not a scan
+
+
+def milestone_push(package: dict, event: str) -> tuple[str, str]:
+    """(title, message) for a milestone push."""
+    # Orders say so, so a customer's package reads differently from parts.
+    label = f"Order: {package['label']}" if package.get("kind") == "order" else package["label"]
+    where = f" in {package['location']}" if package.get("location") else ""
+    number = package["trackingNumber"]
+    if event == "delivered":
+        message = f"{number} was delivered{where}."
+    else:
+        details = package.get("statusDetails") or _TITLES[event]
+        message = f"{details}{where}.\n{number}"
+    return f"{_TITLES[event]}: {label}", message
 
 
 def _store(request: Request) -> PackageStore:
@@ -176,14 +217,21 @@ async def shippo_webhook(
         # so Shippo doesn't retry something that will never apply.
         return {"ok": True}
 
-    package, became_delivered = store.apply_track(package["id"], track)
-    if package and became_delivered and not package.get("deliveredNotifiedAt"):
-        store.mark_delivered_notified(package["id"])
-        where = f" in {package['location']}" if package.get("location") else ""
-        background.add_task(
-            send_push,
-            settings,
-            title=f"Delivered: {package['label']}",
-            message=f"{package['trackingNumber']} was delivered{where}.",
-        )
+    before = milestone(package)
+    package, _ = store.apply_track(package["id"], track)
+    reached = milestone(package) if package else None
+    # A milestone change, claimed once. Delivered also honours the older
+    # deliveredNotifiedAt flag, so packages delivered before milestones
+    # existed don't push again.
+    if (
+        package
+        and reached
+        and reached != before
+        and not (reached == "delivered" and package.get("deliveredNotifiedAt"))
+        and store.claim_event(package["id"], reached)
+    ):
+        if reached == "delivered":
+            store.mark_delivered_notified(package["id"])
+        title, message = milestone_push(package, reached)
+        background.add_task(send_push, settings, title=title, message=message)
     return {"ok": True}
