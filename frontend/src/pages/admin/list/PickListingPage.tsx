@@ -29,6 +29,10 @@ export function PickListingPage({ mode }: { mode: "edit" | "delete" }) {
   const { data, error, loading } = useAdminInventory();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<Category | "All">("All");
+  // Edit only: unchecked shows what's still for sale, checked shows what
+  // sold online (still in the catalog, nothing left). A listing marked sold
+  // here down to zero leaves the catalog, so it isn't among them.
+  const [showSold, setShowSold] = useState(false);
   const copy = COPY[mode];
 
   const items = useMemo(() => {
@@ -37,6 +41,7 @@ export function PickListingPage({ mode }: { mode: "edit" | "delete" }) {
     // sold online can't sell again here, and logging it twice would
     // overstate what you sold.
     if (mode === "delete") list = list.filter((i) => i.remaining > 0);
+    else list = list.filter((i) => (showSold ? i.remaining === 0 : i.remaining > 0));
     if (category !== "All") list = list.filter((i) => i.category === category);
     const q = query.trim().toLowerCase();
     if (q) {
@@ -46,7 +51,7 @@ export function PickListingPage({ mode }: { mode: "edit" | "delete" }) {
     }
     // Newest first, like the shop.
     return [...list].sort((a, b) => (a.dateAdded < b.dateAdded ? 1 : -1));
-  }, [data, mode, category, query]);
+  }, [data, mode, category, query, showSold]);
 
   const total = mode === "delete"
     ? (data?.items.filter((i) => i.remaining > 0).length ?? 0)
@@ -94,8 +99,24 @@ export function PickListingPage({ mode }: { mode: "edit" | "delete" }) {
             </select>
           </div>
 
+          {mode === "edit" && (
+            <label className="mt-3 flex cursor-pointer items-center gap-3 text-[15px] text-ink">
+              <input
+                type="checkbox"
+                checked={showSold}
+                onChange={(e) => setShowSold(e.target.checked)}
+                className="h-5 w-5 accent-brand"
+              />
+              Show sold items
+            </label>
+          )}
+
           {items.length === 0 ? (
-            <p className="mt-8 text-muted">Nothing matches that.</p>
+            <p className="mt-8 text-muted">
+              {mode === "edit" && showSold && !query.trim()
+                ? "No sold listings here. Ones you marked sold all the way leave the catalog — they're in your sold log."
+                : "Nothing matches that."}
+            </p>
           ) : (
             <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               {items.map((item) => (
